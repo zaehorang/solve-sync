@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
-"""CI gate. hook이 설치되지 않은 checkout에서 만들어진 변경을 CI가 다시 본다.
+"""CI secret gate. PR과 main push의 커밋에 secret이 들어갔는지 본다.
 
-`core.hooksPath`는 clone마다 사람이 켜는 opt-in이고, git은 설정이 없는 저장소에서
-경고 없이 hook을 건너뛴다. 그래서 pre-commit이 한 번도 돌지 않은 커밋이 PR로
-올라올 수 있다.
-
-여기서 다시 보는 것은 되돌릴 수 없는 둘뿐이다. secret은 공개 저장소에 한 번
-올라가면 회수되지 않고, 산출물 경로는 조용히 누적된다. branch 이름처럼 되돌릴 수
-있는 것은 다시 보지 않는다. 규칙은 `policy.py` 하나이고 이 파일은 CI에 그것을
-붙이는 얇은 adapter다.
+secret은 공개 저장소에 한 번 올라가면 회수되지 않는다. 로컬 hook 없이 이것만 남긴
+이유다. 내용에 든 token과 `.env*` 파일 경로를 본다. 규칙은 `policy.py`에 있고 이
+파일은 CI에 그것을 붙이는 얇은 adapter다.
 
 **커밋 하나씩 본다.** 범위 전체의 net diff를 보면 한 커밋에서 넣었다가 다음
 커밋에서 지운 secret이 사라진다. 지웠어도 그 값은 이미 push된 history에 남아
@@ -92,8 +87,8 @@ def main() -> None:
     problems: list[str] = []
     for sha in commits:
         short = sha[:9]
-        # `--root`가 없으면 루트 커밋은 경로도 patch도 내지 않는다. `-z`로 받는다. quotePath 기본값에서 비ASCII 경로는 `"dist/\355..."`처럼
-        # C-style로 quote되어 돌아오고, 그러면 `dist/` prefix 검사를 그냥 지나간다.
+        # `--root`가 없으면 루트 커밋은 경로도 patch도 내지 않는다. `-z`로 받는다. quotePath 기본값에서 비ASCII 경로는 `"config/\355.../.env"`처럼
+        # C-style로 quote되어 돌아오고, 그러면 파일 이름 검사를 그냥 지나간다.
         changed = [
             p
             for p in git(
@@ -102,13 +97,13 @@ def main() -> None:
             ).split("\0")
             if p
         ]
-        problems += [f"{short}: {reason}" for reason in policy.check_staged_paths(changed)]
+        problems += [f"{short}: {reason}" for reason in policy.check_paths(changed)]
 
         # merge 커밋은 `-c` 없이는 경로도 patch도 내지 않는다. 충돌을 해결하면서
         # 어느 부모에도 없던 값을 새로 적을 수 있으므로 그 구간을 봐야 한다.
         # 일반 커밋에서 `-c`는 아무것도 바꾸지 않는다.
         # 경로 문자열도 함께 본다. token을 파일 이름으로 커밋하면 내용 scan에는
-        # 걸리지 않는다. pre-commit은 header가 포함된 diff 전체를 훑어서 잡는다.
+        # 걸리지 않는다.
         secrets = policy.scan_secrets(
             "\n".join(
                 [added_lines(git("diff-tree", "--no-commit-id", "-p", "-U0", "-r", "-c", "--root", sha))]

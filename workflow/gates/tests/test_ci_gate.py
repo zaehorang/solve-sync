@@ -19,8 +19,8 @@ from pathlib import Path
 CI_GATE = Path(__file__).resolve().parent.parent / "ci_gate.py"
 
 # git은 hook을 실행할 때 `GIT_DIR`과 `GIT_INDEX_FILE`을 환경에 내보낸다. 그 환경을
-# 물려받은 자식 프로세스에서는 `cwd`가 무시되고 실제 저장소가 조작된다. pre-commit이
-# 이 테스트를 돌리므로 여기서 걷어내지 않으면 커밋할 때마다 저장소가 오염된다.
+# 물려받은 자식 프로세스에서는 `cwd`가 무시되고 실제 저장소가 조작된다. 누가 이
+# 테스트를 git hook 안에서 돌려도 실제 저장소가 오염되지 않게 걷어낸다.
 GIT_FREE_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 # 진짜 token이 아니다. `policy.SECRET_PATTERNS`의 GitHub PAT 형태만 흉내 낸다.
@@ -143,22 +143,22 @@ class CiGateTest(unittest.TestCase):
         self.repo.commit("remove leak")
         self.assertBlocked(self.repo.gate(), "secret으로 보이는 값")
 
-    def test_artifact_in_an_earlier_commit_of_the_range_is_blocked(self):
+    def test_env_file_in_an_earlier_commit_of_the_range_is_blocked(self):
         """마지막 커밋만 보면 한 번에 올라간 앞 커밋을 놓친다."""
-        self.repo.write("dist/bundle.js", "artifact\n")
-        self.repo.commit("artifact")
+        self.repo.write(".env", "KEY=value\n")
+        self.repo.commit("env file")
         self.repo.write("later.txt", "innocent\n")
         self.repo.commit("later")
-        self.assertBlocked(self.repo.gate(), "dist/bundle.js")
+        self.assertBlocked(self.repo.gate(), ".env")
 
     def test_root_commit_is_inspected(self):
         """`--root` 없이는 루트 커밋이 경로도 patch도 내지 않는다."""
         self.repo.git("checkout", "-q", "--orphan", "orphan")
         self.repo.git("rm", "-rq", "--cached", ".")
         (self.repo.root / "seed.txt").unlink()
-        self.repo.write("dist/bundle.js", "artifact\n")
+        self.repo.write(".env", "KEY=value\n")
         self.repo.commit("orphan root")
-        self.assertBlocked(self.repo.gate(), "dist/bundle.js")
+        self.assertBlocked(self.repo.gate(), ".env")
 
     # --- patch 해석 -------------------------------------------------------
 
@@ -175,26 +175,26 @@ class CiGateTest(unittest.TestCase):
         self.repo.commit("merge")
         self.assertBlocked(self.repo.gate(), "secret으로 보이는 값")
 
-    def test_merge_resolution_artifact_is_blocked(self):
+    def test_merge_resolution_env_file_is_blocked(self):
         self._prepare_conflict()
         self.repo.write("f.txt", "a\nRESOLVED\nc\n")
-        self.repo.write("dist/bundle.js", "artifact\n")
+        self.repo.write(".env", "KEY=value\n")
         self.repo.commit("merge")
-        self.assertBlocked(self.repo.gate(), "dist/bundle.js")
+        self.assertBlocked(self.repo.gate(), ".env")
 
     # --- 경로 -------------------------------------------------------------
 
     def test_secret_in_a_file_name_is_blocked(self):
-        """내용 scan에도 금지 경로 검사에도 걸리지 않던 자리다."""
+        """내용 scan에도 경로 검사에도 걸리지 않던 자리다."""
         self.repo.write(f"{FAKE_PAT}.txt", "harmless\n")
         self.repo.commit("token as a file name")
         self.assertBlocked(self.repo.gate(), "secret으로 보이는 값")
 
-    def test_quoted_non_ascii_forbidden_path_is_blocked(self):
+    def test_quoted_non_ascii_env_path_is_blocked(self):
         """quotePath 기본값에서 한글 경로는 C-style로 quote되어 돌아온다."""
-        self.repo.write("dist/한글.js", "artifact\n")
-        self.repo.commit("korean artifact")
-        self.assertBlocked(self.repo.gate(), "한글.js")
+        self.repo.write("설정/.env", "KEY=value\n")
+        self.repo.commit("korean env dir")
+        self.assertBlocked(self.repo.gate(), "설정/.env")
 
     def test_non_ascii_ordinary_path_passes(self):
         self.repo.write("docs/문서.md", "본문\n")

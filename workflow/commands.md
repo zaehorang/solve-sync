@@ -1,6 +1,6 @@
 # Commands
 
-검증 명령과 변경 종류별로 함께 확인할 것의 목록이다. 저장소 루트에서 실행한다. pre-push와 CI가 같은 명령을 돌리므로, 여기서 통과하면 gate도 통과한다.
+검증 명령과 변경 종류별로 함께 확인할 것의 목록이다. 저장소 루트에서 실행한다. CI가 같은 명령을 돌린다.
 
 ## 기본 검증
 
@@ -53,4 +53,4 @@ Node는 `package.json`의 `engines`가 하한을 정한다. `.github/workflows/c
 - Coding Platform 감지, adapter, 오류 코드 변경: `docs/platforms/`의 해당 플랫폼 문서와 README 표 확인. 사용자가 보는 동작이 바뀌면 `docs/specs/`도 확인.
 - 코드 module의 책임이나 의존 방향 변경: `docs/modules/`의 해당 문서 확인.
 - 문서 파일 이동·이름 변경: `npm run verify:docs`로 그 파일을 가리키던 링크를 함께 확인.
-- gate 규칙 변경: `workflow/gates/policy.py`와 테스트를 같은 commit에서 수정([gates](gates.md)).
+- secret gate 규칙 변경: `workflow/gates/policy.py`와 테스트를 같은 commit에서 수정([gates](gates.md)).
