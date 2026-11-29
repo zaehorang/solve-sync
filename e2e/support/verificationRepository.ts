@@ -206,6 +206,41 @@ export async function fetchCommit(
   };
 }
 
+export interface BranchCommit {
+  readonly sha: string;
+  readonly message: string;
+}
+
+/** `baseSha` 위에 쌓인 commit을 오래된 것부터 돌려준다. 읽기 전용.
+ *
+ * ego QA의 사후 판정이 "제출이 commit을 몇 개 만들었나"를 센다. branch 이름은 쿼리
+ * 인자로 넘긴다 — `e2e/{uuid}`의 `/`가 경로에 들어가면 해석이 갈린다. `baseSha`를
+ * 100개 안에 찾지 못하면 던진다. 일부만 세고 통과시키지 않는다. */
+export async function listCommitsSince(
+  config: VerificationRepositoryConfig,
+  branchName: string,
+  baseSha: string
+): Promise<BranchCommit[]> {
+  const body = (await requireOk(
+    await callGitHub(
+      config,
+      `/repos/${config.owner}/${config.name}/commits?sha=${encodeURIComponent(branchName)}&per_page=100`
+    ),
+    "branch commit 목록 조회"
+  )) as { sha: string; commit: { message: string } }[];
+
+  const base = body.findIndex((commit) => commit.sha === baseSha);
+
+  if (base === -1) {
+    throw new Error(`branch에서 base commit을 찾지 못했다: ${baseSha.slice(0, 7)}`);
+  }
+
+  return body
+    .slice(0, base)
+    .reverse()
+    .map((commit) => ({ sha: commit.sha, message: commit.commit.message }));
+}
+
 /** 실행이 강제로 끊겨 남은 branch를 치운다.
  *
  * 정리는 `finally`에 있지만 test timeout이나 프로세스 강제 종료는 그것을
