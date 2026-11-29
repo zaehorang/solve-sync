@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-설계 결정과 tradeoff의 source of truth다. 새 ADR은 [TEMPLATE.md](TEMPLATE.md)에서 시작한다. 모든 ADR은 제목 다음에 `상태:` 줄을 갖는다. 구현이 ADR과 어긋나면 어느 쪽이 맞는지 먼저 판단하고, 결정이 바뀐 것이면 새 ADR을 쓴다. 기존 ADR을 조용히 고쳐 과거 결정을 덮어쓰지 않는다.
+설계 결정과 tradeoff의 source of truth다. 새 ADR은 [TEMPLATE.md](TEMPLATE.md)에서 시작한다. 모든 ADR은 제목 다음에 `상태:` 줄을 갖는다. 구현이 ADR과 어긋나면 어느 쪽이 맞는지 먼저 판단하고, 결정이 바뀐 것이면 새 ADR을 쓴다. 기존 ADR을 조용히 고쳐 과거 결정을 덮어쓰지 않는다. 새 ADR을 쓰면 옛 것의 상태를 `Superseded by NNNN`으로 바꾸고, 아래 목록과 다음 번호를 같은 commit에서 갱신한다. 번호는 재사용하지 않는다. 재사용하면 과거 commit, PR, 코드 주석의 참조가 다른 문서를 가리킨다. 트레이드오프가 없으면 결정이 아니라 관례이므로 ADR로 쓰지 않는다.
 
 **다음에 쓸 번호는 0048이다.** 아래 "번호 구멍"을 참고한다.
 

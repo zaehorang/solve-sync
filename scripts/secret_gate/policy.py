@@ -1,7 +1,7 @@
 """CI secret gate의 판정 규칙.
 
 `ci_gate.py`가 import한다. 표준 라이브러리만 쓰고 부수효과를 두지 않는 순수한
-판단 로직이며 workflow/gates/tests/test_policy.py가 검증한다.
+판단 로직이며 scripts/secret_gate/tests/test_policy.py가 검증한다.
 
 secret은 공개 저장소에 한 번 올라가면 회수되지 않는다. 그래서 내용에 든 token과
 secret을 담는 `.env*` 파일 경로 둘만 본다.

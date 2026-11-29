@@ -46,9 +46,9 @@ jobs:
         run: |
           if [ -n "$BASE_REF" ]; then
             git fetch --no-tags origin "$BASE_REF"
-            python3 workflow/gates/ci_gate.py FETCH_HEAD
+            python3 scripts/secret_gate/ci_gate.py FETCH_HEAD
           else
-            python3 workflow/gates/ci_gate.py "$BEFORE_SHA"
+            python3 scripts/secret_gate/ci_gate.py "$BEFORE_SHA"
           fi
 
       # node 내장 module만 쓰므로 `npm ci` 앞에 둔다. 링크가 깨졌다면 의존성을
@@ -60,7 +60,7 @@ jobs:
         run: npm ci
 
       - name: secret gate 테스트
-        run: python3 -m unittest discover -s workflow/gates/tests -t workflow/gates
+        run: python3 -m unittest discover -s scripts/secret_gate/tests -t scripts/secret_gate
 
       - name: TypeScript typecheck
         run: npm run typecheck
