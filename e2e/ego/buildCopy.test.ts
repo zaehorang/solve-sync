@@ -1,16 +1,22 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { hashDirectory, parseBuildId } from "./buildId";
-import { assertEgoTarget, checkDistFresh, copyBuild, mirrorDirectory } from "./buildCopy";
+import { computeSourceFingerprint, hashDirectory, parseBuildId } from "./buildId";
+import { assertEgoTarget, copyBuild, mirrorDirectory } from "./buildCopy";
+
+const git = (args: string[]): string => (args[0] === "rev-parse" ? "6db7ef0\n" : "\n");
 
 describe("buildCopy", () => {
   let root: string;
+  let home: string;
 
   beforeEach(() => {
+    // macOS의 tmpdir은 /var → /private/var symlink 아래에 있다. 정상 경로로 통과해야 한다.
     root = mkdtempSync(join(tmpdir(), "ego-qa-copy-"));
+    home = join(root, "home");
+    mkdirSync(home);
     mkdirSync(join(root, "repo", "dist", "background"), { recursive: true });
     writeFileSync(join(root, "repo", "dist", "manifest.json"), "{}");
     writeFileSync(join(root, "repo", "dist", "background", "index.js"), "new");
@@ -20,17 +26,51 @@ describe("buildCopy", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it(".solve-sync-ego/dist가 아닌 대상은 거절한다", () => {
-    expect(() => assertEgoTarget("/")).toThrow(/\.solve-sync-ego\/dist/u);
-    expect(() => assertEgoTarget(join(root, "repo"))).toThrow(/\.solve-sync-ego\/dist/u);
-    expect(() => assertEgoTarget(join(root, ".solve-sync-ego"))).toThrow(/\.solve-sync-ego\/dist/u);
-    expect(assertEgoTarget(join(root, ".solve-sync-ego", "dist"))).toBe(
-      join(root, ".solve-sync-ego", "dist")
+  it("{home}/.solve-sync-ego/dist 하나만 대상으로 받는다", () => {
+    expect(() => assertEgoTarget("/", home)).toThrow(/가 아니다/u);
+    expect(() => assertEgoTarget(join(root, "repo"), home)).toThrow(/가 아니다/u);
+    expect(() => assertEgoTarget(join(home, ".solve-sync-ego"), home)).toThrow(/가 아니다/u);
+    expect(() => assertEgoTarget(join(root, "other", ".solve-sync-ego", "dist"), home)).toThrow(/가 아니다/u);
+    expect(assertEgoTarget(join(home, ".solve-sync-ego", "dist"), home)).toBe(join(home, ".solve-sync-ego", "dist"));
+  });
+
+  it(".solve-sync-ego나 dist가 symlink면 거절한다", () => {
+    const real = join(root, "elsewhere");
+
+    mkdirSync(join(real, "dist"), { recursive: true });
+    symlinkSync(real, join(home, ".solve-sync-ego"));
+
+    expect(() => assertEgoTarget(join(home, ".solve-sync-ego", "dist"), home)).toThrow(/symlink/u);
+
+    rmSync(join(home, ".solve-sync-ego"));
+    mkdirSync(join(home, ".solve-sync-ego"));
+    symlinkSync(join(real, "dist"), join(home, ".solve-sync-ego", "dist"));
+
+    expect(() => assertEgoTarget(join(home, ".solve-sync-ego", "dist"), home)).toThrow(/symlink/u);
+  });
+
+  it("home 아래가 아닌 경로는 symlink를 거치지 않았어도 거절한다(상위 경로 우회)", () => {
+    const real = join(root, "elsewhere");
+
+    mkdirSync(join(real, ".solve-sync-ego", "dist"), { recursive: true });
+    symlinkSync(real, join(root, "link"));
+
+    expect(() => assertEgoTarget(join(root, "link", ".solve-sync-ego", "dist"), home)).toThrow(/가 아니다/u);
+  });
+
+  it("home 자체가 symlink 아래에 있어도 그 realpath 기준이면 통과한다", () => {
+    const linkedHome = join(root, "linked-home");
+
+    symlinkSync(home, linkedHome);
+    mkdirSync(join(home, ".solve-sync-ego", "dist"), { recursive: true });
+
+    expect(assertEgoTarget(join(linkedHome, ".solve-sync-ego", "dist"), linkedHome)).toBe(
+      join(linkedHome, ".solve-sync-ego", "dist")
     );
   });
 
   it("복사하고 대상에만 있던 파일은 지운다", () => {
-    const target = join(root, ".solve-sync-ego", "dist");
+    const target = join(home, ".solve-sync-ego", "dist");
 
     mkdirSync(join(target, "stale"), { recursive: true });
     writeFileSync(join(target, "stale", "old.js"), "old");
@@ -45,11 +85,12 @@ describe("buildCopy", () => {
   });
 
   it("BUILD_ID를 대상에만 쓰고 저장소 dist에는 쓰지 않는다", () => {
-    const target = join(root, ".solve-sync-ego", "dist");
+    const target = join(home, ".solve-sync-ego", "dist");
     const result = copyBuild({
       repoRoot: join(root, "repo"),
       target,
-      git: (args) => (args[0] === "rev-parse" ? "6db7ef0\n" : " M a.ts\n")
+      home,
+      git: (args) => (args[0] === "rev-parse" ? "6db7ef0\n" : args[0] === "status" ? " M a.ts\n" : "\n")
     });
 
     const written = readFileSync(join(target, "BUILD_ID"), "utf8").trim();
@@ -58,46 +99,37 @@ describe("buildCopy", () => {
     expect(parseBuildId(written)).toEqual({
       sha: "6db7ef0",
       dirty: true,
+      srcFingerprint: computeSourceFingerprint(join(root, "repo"), git),
       distHash: hashDirectory(join(root, "repo", "dist"))
     });
     expect(existsSync(join(root, "repo", "dist", "BUILD_ID"))).toBe(false);
   });
 
-  it("두 번째 복사도 BUILD_ID를 지우지 않고 같은 해시를 낸다", () => {
-    const target = join(root, ".solve-sync-ego", "dist");
-    const git = (args: string[]) => (args[0] === "rev-parse" ? "6db7ef0\n" : "\n");
-    const first = copyBuild({ repoRoot: join(root, "repo"), target, git });
-    const second = copyBuild({ repoRoot: join(root, "repo"), target, git });
+  it("두 번째 복사도 같은 BUILD_ID를 낸다", () => {
+    const target = join(home, ".solve-sync-ego", "dist");
+    const first = copyBuild({ repoRoot: join(root, "repo"), target, home, git });
+    const second = copyBuild({ repoRoot: join(root, "repo"), target, home, git });
 
     expect(second.buildId).toBe(first.buildId);
     expect(hashDirectory(target)).toBe(hashDirectory(join(root, "repo", "dist")));
   });
 
-  it("대상이나 그 부모가 symlink면 따라가지 않고 거절한다", () => {
-    const real = join(root, "elsewhere");
+  it("dist/가 없으면 복사하지 않는다", () => {
+    rmSync(join(root, "repo", "dist"), { recursive: true });
 
-    mkdirSync(join(real, "dist"), { recursive: true });
-    symlinkSync(real, join(root, ".solve-sync-ego"));
-
-    expect(() => assertEgoTarget(join(root, ".solve-sync-ego", "dist"))).toThrow(/symlink/u);
-
-    const parent = join(root, "p", ".solve-sync-ego");
-
-    mkdirSync(parent, { recursive: true });
-    symlinkSync(real, join(parent, "dist"));
-
-    expect(() => assertEgoTarget(join(parent, "dist"))).toThrow(/symlink/u);
+    expect(() => copyBuild({ repoRoot: join(root, "repo"), target: join(home, ".solve-sync-ego", "dist"), home, git })).toThrow(
+      /dist\//u
+    );
   });
 
   it("대상 안의 symlink를 따라가서 쓰거나 지우지 않는다", () => {
-    const target = join(root, ".solve-sync-ego", "dist");
+    const target = join(home, ".solve-sync-ego", "dist");
     const outside = join(root, "outside");
 
     mkdirSync(target, { recursive: true });
     mkdirSync(outside);
     writeFileSync(join(outside, "keep.txt"), "keep");
     writeFileSync(join(outside, "manifest.json"), "outside-manifest");
-    // 같은 이름의 symlink(파일, 디렉터리)와 소스에 없는 symlink
     symlinkSync(join(outside, "manifest.json"), join(target, "manifest.json"));
     symlinkSync(outside, join(target, "background"));
     symlinkSync(outside, join(target, "stale-link"));
@@ -109,44 +141,5 @@ describe("buildCopy", () => {
     expect(existsSync(join(outside, "index.js"))).toBe(false);
     expect(readFileSync(join(target, "manifest.json"), "utf8")).toBe("{}");
     expect(existsSync(join(target, "stale-link"))).toBe(false);
-  });
-
-  describe("--skip-build의 신선도", () => {
-    const file = (path: string, mtimeMs: number) => ({ path, mtimeMs });
-
-    it("소스가 dist보다 늦게 바뀌었으면 낡은 빌드다", () => {
-      expect(checkDistFresh({ distFiles: [file("a.js", 100), file("b.js", 200)], sourceFiles: [file("src/x.ts", 150)] })).toContain(
-        "src/x.ts"
-      );
-    });
-
-    it("dist가 모든 소스보다 늦으면 통과한다", () => {
-      expect(checkDistFresh({ distFiles: [file("a.js", 300)], sourceFiles: [file("src/x.ts", 150)] })).toBeNull();
-    });
-
-    it("비어 있는 dist는 거절한다", () => {
-      expect(checkDistFresh({ distFiles: [], sourceFiles: [] })).toContain("비어");
-    });
-
-    it("copyBuild: 빌드 뒤 소스를 고쳤으면 복사하지 않고 거절한다", () => {
-      const repo = join(root, "repo");
-      const target = join(root, ".solve-sync-ego", "dist");
-      const old = new Date("2026-01-01T00:00:00Z");
-      const recent = new Date("2026-02-01T00:00:00Z");
-
-      mkdirSync(join(repo, "src"), { recursive: true });
-      writeFileSync(join(repo, "src", "index.ts"), "x");
-      for (const path of ["manifest.json", "background/index.js"]) {
-        utimesSync(join(repo, "dist", path), old, old);
-      }
-      utimesSync(join(repo, "src", "index.ts"), recent, recent);
-
-      const git = (args: string[]) => (args[0] === "rev-parse" ? "6db7ef0\n" : args[0] === "ls-files" ? "src/index.ts\n" : "\n");
-
-      expect(() => copyBuild({ repoRoot: repo, target, git, skippedBuild: true })).toThrow(/src\/index\.ts/u);
-      expect(existsSync(target)).toBe(false);
-      // 빌드를 건너뛰지 않았다면(방금 빌드했다면) 이 검사를 타지 않는다.
-      expect(copyBuild({ repoRoot: repo, target, git }).files).toBe(2);
-    });
   });
 });

@@ -21,7 +21,8 @@ import { fileURLToPath } from "node:url";
 import { buildGitHubCommitMessage } from "../../src/background/client/github";
 import { buildSolutionPath } from "../../src/shared/paths";
 import { mergeReadmeManagedBlock, renderManagedReadmeTable } from "../../src/shared/readme";
-import { getPlatformPolicy } from "../../src/shared/platformPolicy";
+import { SUPPORTED_LANGUAGE_KEYS } from "../../src/shared/languageRegistry";
+import { getPlatformPolicy, PLATFORM_POLICIES } from "../../src/shared/platformPolicy";
 import {
   parseSolutionCatalogJson,
   type SolutionCatalog,
@@ -143,6 +144,10 @@ export function isStage(value: string): value is Stage {
   return STAGES.some((stage) => stage === value);
 }
 
+const PLATFORM_LABELS: ReadonlySet<string> = new Set(
+  Object.values(PLATFORM_POLICIES).map((policy) => policy.commitPlatformLabel)
+);
+
 /** 예상 밖 commit message를 원문 없이 설명한다.
  *
  * run branch에는 사람이나 다른 도구가 쓴 message가 있을 수 있다. 제품 형식이면 형식의 안전한
@@ -151,9 +156,17 @@ export function describeCommitMessage(message: string): string {
   const hash = createHash("sha256").update(message).digest("hex").slice(0, 12);
   const product = /^solve: (\S+) \S+ .+ in (\S+) \(rev (\d+)\)$/u.exec(message);
 
-  return product === null
-    ? `형식 밖(길이 ${message.length}, sha256 ${hash})`
-    : `solve 형식(플랫폼 ${product[1]}, 언어 ${product[2]}, rev ${product[3]}, 길이 ${message.length}, sha256 ${hash})`;
+  if (product === null) {
+    return `형식 밖(길이 ${message.length}, sha256 ${hash})`;
+  }
+
+  // 플랫폼·언어 자리도 message가 정한 값이다. 허용 목록에 있는 값만 보인다.
+  const platform = PLATFORM_LABELS.has(product[1] ?? "") ? product[1] : "허용 목록 밖";
+  const language = SUPPORTED_LANGUAGE_KEYS.some((key) => key === product[2]) ? product[2] : "허용 목록 밖";
+
+  return platform === "허용 목록 밖" || language === "허용 목록 밖"
+    ? `solve 형식, 플랫폼·언어가 허용 목록 밖(길이 ${message.length}, sha256 ${hash})`
+    : `solve 형식(플랫폼 ${platform}, 언어 ${language}, rev ${product[3]}, 길이 ${message.length}, sha256 ${hash})`;
 }
 
 export async function judgeStage(
@@ -284,6 +297,17 @@ export async function judgeStage(
       expected: expectedPaths.join(", "),
       actual: actualPaths.join(", ")
     });
+
+    // 같은 code의 재제출이면 첫 Accepted의 code와 같아야 한다. 다른 code면 Solution File이
+    // 바뀐 commit도 아래 변경 경로 대조는 통과하므로 따로 본다.
+    if (want.revision > 1) {
+      checks.push({
+        name: `${label}: 첫 Accepted와 같은 code`,
+        pass: content !== null && previousContent !== null && codeHash(content) === codeHash(previousContent),
+        expected: previousContent === null ? "앞 commit의 파일" : codeHash(previousContent),
+        actual: content === null ? "파일 없음" : codeHash(content)
+      });
+    }
 
     checks.push({
       name: `${label}: Solution File에 이번 실행의 nonce`,

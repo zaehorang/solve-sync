@@ -5,12 +5,13 @@
  * `fetch(chrome.runtime.getURL("BUILD_ID"))`로 읽는다. 저장소의 `dist/`와 배포 ZIP에는
  * 넣지 않는다.
  *
- * 형식: `<sha7>[+dirty] dist=<해시 12자>`. 작업 트리가 dirty여도 해시가 dist 내용을
- * 묶으므로, 빌드 뒤 파일이 바뀌면 식별자가 어긋난다.
+ * 형식: `<sha7>[+dirty] src=<12자> dist=<12자>`. `dist`는 복사한 산출물의 해시, `src`는 그
+ * 산출물을 만든 **빌드 입력**(추적 소스, 추적하지 않는 새 소스, dirty diff, `.env*`의 빌드
+ * 변수)의 fingerprint다. 빌드 뒤에 소스를 고쳤는데 다시 빌드하지 않았다면 `src`가 어긋난다.
  */
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const BUILD_ID_FILE = "BUILD_ID";
@@ -18,6 +19,7 @@ export const BUILD_ID_FILE = "BUILD_ID";
 export interface BuildIdParts {
   readonly sha: string;
   readonly dirty: boolean;
+  readonly srcFingerprint: string;
   readonly distHash: string;
 }
 
@@ -49,21 +51,27 @@ export function hashDirectory(dir: string): string {
 }
 
 export function formatBuildId(parts: BuildIdParts): string {
-  return `${parts.sha}${parts.dirty ? "+dirty" : ""} dist=${parts.distHash}`;
+  return `${parts.sha}${parts.dirty ? "+dirty" : ""} src=${parts.srcFingerprint} dist=${parts.distHash}`;
 }
 
 export function parseBuildId(text: string): BuildIdParts | null {
-  const match = /^([0-9a-f]{7,40})(\+dirty)? dist=([0-9a-f]{12})$/u.exec(text.trim());
+  const match = /^([0-9a-f]{7,40})(\+dirty)? src=([0-9a-f]{12}) dist=([0-9a-f]{12})$/u.exec(text.trim());
 
   return match === null
     ? null
-    : { sha: match[1] ?? "", dirty: match[2] !== undefined, distHash: match[3] ?? "" };
+    : {
+        sha: match[1] ?? "",
+        dirty: match[2] !== undefined,
+        srcFingerprint: match[3] ?? "",
+        distHash: match[4] ?? ""
+      };
 }
 
 export type GitRunner = (args: string[]) => string;
 
 export function gitRunnerIn(cwd: string): GitRunner {
-  return (args) => execFileSync("git", args, { cwd, encoding: "utf8" });
+  // diff 출력이 기본 buffer(1MB)를 넘을 수 있다.
+  return (args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 }
 
 /** 지금 작업 트리의 commit과 dirty 여부. `dist/`와 `.local/`은 gitignore라 dirty로 세지 않는다. */
@@ -72,4 +80,59 @@ export function readGitState(git: GitRunner): { sha: string; dirty: boolean } {
     sha: git(["rev-parse", "--short=7", "HEAD"]).trim(),
     dirty: git(["status", "--porcelain"]).trim().length > 0
   };
+}
+
+/** `dist/`의 입력이 되는 경로. 확장 빌드에 들어가는 것만이다. */
+export const BUILD_INPUT_PATHS = [
+  "src",
+  "_locales",
+  "icons",
+  "assets",
+  "manifest.json",
+  "package.json",
+  "package-lock.json",
+  "vite.config.ts",
+  "vite.content.config.ts",
+  "vite.swea-bridge.config.ts"
+];
+
+/** Vite가 빌드에 싣는 환경 변수 파일. `VITE_*` 줄만 입력으로 센다. */
+const ENV_FILES = [".env", ".env.local", ".env.production", ".env.production.local"];
+
+/** 빌드 입력의 fingerprint(sha256 앞 12자).
+ *
+ * 입력은 HEAD commit, 추적 파일의 dirty diff, 추적하지 않는 새 소스 파일의 내용, `.env*`의
+ * `VITE_*` 줄이다. 다른 `.env` 줄(검증 token 등)은 빌드에 들어가지 않으므로 세지 않는다.
+ * 출력은 해시뿐이라 값이 새지 않는다. */
+export function computeSourceFingerprint(repoRoot: string, git: GitRunner): string {
+  const hash = createHash("sha256");
+
+  hash.update(git(["rev-parse", "HEAD"]));
+  hash.update("\0diff\0");
+  hash.update(git(["diff", "HEAD", "--binary", "--no-color", "--no-ext-diff", "--", ...BUILD_INPUT_PATHS]));
+
+  const untracked = git(["ls-files", "-o", "--exclude-standard", "--", ...BUILD_INPUT_PATHS])
+    .split("\n")
+    .filter((path) => path !== "")
+    .sort();
+
+  for (const path of untracked) {
+    hash.update(`\0new ${path}\0`);
+    hash.update(readFileSync(join(repoRoot, path)));
+  }
+
+  for (const file of ENV_FILES) {
+    if (!existsSync(join(repoRoot, file))) {
+      continue;
+    }
+
+    const lines = readFileSync(join(repoRoot, file), "utf8")
+      .split(/\r?\n/u)
+      .filter((line) => /^\s*(export\s+)?VITE_/u.test(line))
+      .sort();
+
+    hash.update(`\0env ${file}\0${lines.join("\n")}`);
+  }
+
+  return hash.digest("hex").slice(0, 12);
 }

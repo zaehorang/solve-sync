@@ -38,7 +38,8 @@ export function checkMarker(text: string | null, fullName: string): string | nul
   }
 
   if (typeof marker.repository !== "string" || marker.repository.toLowerCase() !== fullName.toLowerCase()) {
-    return `${MARKER_PATH}가 다른 저장소(${String(marker.repository)})를 가리킨다.`;
+    // 표식에 든 값은 출력하지 않는다. 저장소가 쓴 임의 문자열이라 일치 여부만 말한다.
+    return `${MARKER_PATH}가 이 저장소(${fullName})를 가리키지 않는다.`;
   }
 
   return null;

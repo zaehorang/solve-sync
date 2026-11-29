@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { formatBuildId, hashDirectory, parseBuildId, readGitState } from "./buildId";
+import { computeSourceFingerprint, formatBuildId, hashDirectory, parseBuildId, readGitState } from "./buildId";
 
 describe("buildId", () => {
   let dir: string;
@@ -47,9 +47,9 @@ describe("buildId", () => {
   });
 
   it("형식을 만들고 되읽는다", () => {
-    const parts = { sha: "6db7ef0", dirty: true, distHash: "0123456789ab" };
+    const parts = { sha: "6db7ef0", dirty: true, srcFingerprint: "abcdefabcdef", distHash: "0123456789ab" };
 
-    expect(formatBuildId(parts)).toBe("6db7ef0+dirty dist=0123456789ab");
+    expect(formatBuildId(parts)).toBe("6db7ef0+dirty src=abcdefabcdef dist=0123456789ab");
     expect(parseBuildId(formatBuildId(parts))).toEqual(parts);
     expect(parseBuildId("6db7ef0")).toBeNull();
   });
@@ -60,5 +60,44 @@ describe("buildId", () => {
 
     expect(clean).toEqual({ sha: "6db7ef0", dirty: false });
     expect(dirty.dirty).toBe(true);
+  });
+
+  describe("computeSourceFingerprint", () => {
+    const fakeGit = (diff: string, untracked: string) => (args: string[]) =>
+      args[0] === "rev-parse" ? "headsha\n" : args[0] === "diff" ? diff : args[0] === "ls-files" ? untracked : "";
+
+    it("같은 입력이면 같고, dirty diff·새 소스·VITE_ 변수가 바뀌면 달라진다", () => {
+      const base = computeSourceFingerprint(dir, fakeGit("", ""));
+
+      expect(computeSourceFingerprint(dir, fakeGit("", ""))).toBe(base);
+      expect(computeSourceFingerprint(dir, fakeGit("diff --git a/src/x.ts", ""))).not.toBe(base);
+      expect(computeSourceFingerprint(dir, (args) => (args[0] === "rev-parse" ? "other\n" : ""))).not.toBe(base);
+
+      writeFileSync(join(dir, "new.ts"), "v1");
+      const withNew = computeSourceFingerprint(dir, fakeGit("", "new.ts\n"));
+
+      expect(withNew).not.toBe(base);
+
+      writeFileSync(join(dir, "new.ts"), "v2");
+
+      expect(computeSourceFingerprint(dir, fakeGit("", "new.ts\n"))).not.toBe(withNew);
+    });
+
+    it(".env의 VITE_ 줄만 입력으로 센다", () => {
+      const base = computeSourceFingerprint(dir, fakeGit("", ""));
+
+      writeFileSync(join(dir, ".env"), "E2E_GITHUB_TOKEN=secret-one\n");
+
+      expect(computeSourceFingerprint(dir, fakeGit("", ""))).not.toBe(base); // 파일이 생기면 빈 목록으로 기록된다
+      const withoutVite = computeSourceFingerprint(dir, fakeGit("", ""));
+
+      writeFileSync(join(dir, ".env"), "E2E_GITHUB_TOKEN=secret-two\n");
+
+      expect(computeSourceFingerprint(dir, fakeGit("", ""))).toBe(withoutVite);
+
+      writeFileSync(join(dir, ".env"), "E2E_GITHUB_TOKEN=secret-two\nVITE_GITHUB_APP_CLIENT_ID=abc\n");
+
+      expect(computeSourceFingerprint(dir, fakeGit("", ""))).not.toBe(withoutVite);
+    });
   });
 });

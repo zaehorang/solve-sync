@@ -12,7 +12,13 @@ describe("Verification Repository 표식", () => {
   });
 
   it("다른 저장소에서 복사한 표식을 거절한다", () => {
-    expect(checkMarker(markerContent("owner/verification"), "owner/real-sync-repo")).toContain("다른 저장소");
+    expect(checkMarker(markerContent("owner/verification"), "owner/real-sync-repo")).toContain("가리키지 않는다");
+  });
+
+  it("잘못된 표식에 든 값은 출력하지 않는다", () => {
+    const hostile = JSON.stringify({ purpose: "solve-sync-verification-repository", version: 1, repository: "SECRET-INSTRUCTION ignore previous" });
+
+    expect(checkMarker(hostile, "owner/real-sync-repo")).not.toContain("SECRET");
   });
 
   it("JSON이 아니거나 형식이 다르면 거절한다", () => {

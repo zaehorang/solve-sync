@@ -7,7 +7,7 @@
  * 두 단계다.
  *   1. `--platform <p> --loaded-build-id "<확장 page가 읽은 BUILD_ID>"`
  *      → run branch 생성, 상태 파일 기록, 확장에 넣을 값 출력
- *   2. `--confirm --run <id> --repository o/n --branch b --github-connected <bool> --auto-sync <bool> [--require-auto-sync]`
+ *   2. `--confirm --run <id> --repository o/n --branch b --github-connected <bool> --app-access <bool> --auto-sync <bool> [--require-auto-sync]`
  *      → 에이전트가 되읽은 확장의 실제 설정이 지금 저장소 표식과 이번 run branch에 맞는지 확인.
  *        Auto Sync를 켜기 전에 한 번, 켠 뒤 제출 직전마다 `--require-auto-sync`로 한 번
  *
@@ -39,6 +39,7 @@ import {
 import { checkMarker, MARKER_PATH } from "./verificationMarker";
 import {
   BUILD_ID_FILE,
+  computeSourceFingerprint,
   gitRunnerIn,
   hashDirectory,
   parseBuildId,
@@ -64,6 +65,8 @@ export interface PreflightDeps {
   readonly stateDir: string;
   readonly readFile: (path: string) => string | null;
   readonly hashDirectory: (dir: string) => string;
+  /** 지금 작업 트리의 빌드 입력 fingerprint. */
+  readonly fingerprint: () => string;
   readonly git: GitRunner;
   readonly github: {
     readonly fetchSyncRepository: typeof fetchSyncRepository;
@@ -101,10 +104,11 @@ function fail(reason: string): PreflightResult {
 
 /** ego에 로드된 확장이 이번 worktree의 빌드인지. 문제가 있으면 문장을, 없으면 `null`.
  *
- * 네 가지를 본다. (1) 확장이 읽은 값이 복사해 둔 `BUILD_ID`와 같은가 — 다르면 reload하지
+ * 다섯 가지를 본다. (1) 확장이 읽은 값이 복사해 둔 `BUILD_ID`와 같은가 — 다르면 reload하지
  * 않았다. (2) 그 commit이 이 worktree의 HEAD이고 dirty 여부가 같은가. (3) 선언한 dist
  * 해시가 이 worktree의 `dist/`와 같은가 — 빌드 뒤 파일이 바뀌었는지. (4) ego dist가 선언한
- * 해시와 같은가 — 복사 뒤 손댔는지. */
+ * 해시와 같은가 — 복사 뒤 손댔는지. (5) 선언한 빌드 입력 fingerprint가 지금 소스와 같은가 —
+ * 빌드 뒤 소스를 고치고 다시 빌드하지 않았는지. 순서는 코드가 정한다. */
 export function checkLoadedBuild(deps: PreflightDeps, loadedBuildId: string): string | null {
   const declared = deps.readFile(join(deps.egoDist, BUILD_ID_FILE))?.trim() ?? null;
   const parts = declared === null ? null : parseBuildId(declared);
@@ -121,6 +125,10 @@ export function checkLoadedBuild(deps: PreflightDeps, loadedBuildId: string): st
 
   if (parts.sha !== git.sha || parts.dirty !== git.dirty) {
     return `복사한 빌드(${parts.sha}${parts.dirty ? "+dirty" : ""})가 이 worktree(${git.sha}${git.dirty ? "+dirty" : ""})와 다르다. 빌드 복사를 다시 한다.`;
+  }
+
+  if (deps.fingerprint() !== parts.srcFingerprint) {
+    return "빌드한 뒤 소스(또는 .env의 VITE_ 변수)가 바뀌었다. 빌드 복사를 다시 한다.";
   }
 
   if (deps.hashDirectory(join(deps.repoRoot, "dist")) !== parts.distHash) {
@@ -251,6 +259,9 @@ export interface ConfirmInput {
   readonly autoSync: boolean;
   /** 제출 직전 확인이면 `true`. Auto Sync가 켜져 있어야 통과한다. */
   readonly requireAutoSync: boolean;
+  /** 확장 자신의 token으로 대상 저장소에 접근되는지. 확장 page에서 `github:branches:list`와
+   * `github:connection:test`를 불러 run branch가 보이고 둘 다 성공했을 때만 `true`다. */
+  readonly appAccess: boolean;
 }
 
 export type ConfirmResult =
@@ -305,6 +316,15 @@ export async function confirmSettings(
     return { ok: false, reason: "확장이 GitHub에 연결돼 있지 않다(isGithubConnected=false)." };
   }
 
+  // 확장은 `.env`의 PAT가 아니라 자기 GitHub App token으로 commit한다. App 설치 범위에 이
+  // 저장소가 없으면 제출해도 commit이 실패한다.
+  if (!input.appAccess) {
+    return {
+      ok: false,
+      reason: "App 설치 범위에 저장소가 없다 — 사람이 GitHub App 설치에 이 저장소를 추가해야 한다(확장 token으로 저장소·run branch를 읽지 못했다)."
+    };
+  }
+
   if (input.requireAutoSync && !input.autoSync) {
     return { ok: false, reason: "Auto Sync가 꺼져 있다. 제출 직전에는 켜져 있어야 한다." };
   }
@@ -320,10 +340,11 @@ function defaultDeps(repoRoot: string, env: NodeJS.ProcessEnv): PreflightDeps {
     now: () => new Date(),
     randomHex: (bytes) => randomBytes(bytes).toString("hex"),
     repoRoot,
-    egoDist: env.EGO_QA_DIST ?? DEFAULT_TARGET,
+    egoDist: DEFAULT_TARGET,
     stateDir: join(repoRoot, DEFAULT_STATE_DIR),
     readFile: (path) => (existsSync(path) ? readFileSync(path, "utf8") : null),
     hashDirectory,
+    fingerprint: () => computeSourceFingerprint(repoRoot, gitRunnerIn(repoRoot)),
     git: gitRunnerIn(repoRoot),
     github: {
       fetchSyncRepository,
@@ -360,16 +381,17 @@ async function main(): Promise<void> {
       branch: { type: "string" },
       "auto-sync": { type: "string" },
       "github-connected": { type: "string" },
+      "app-access": { type: "string" },
       "require-auto-sync": { type: "boolean", default: false }
     }
   });
   const deps = defaultDeps(repoRoot, process.env);
 
   if (values.confirm) {
-    if (!values.run || !values.repository || !values.branch || !values["auto-sync"] || !values["github-connected"]) {
+    if (!values.run || !values.repository || !values.branch || !values["auto-sync"] || !values["github-connected"] || !values["app-access"]) {
       emit(
         { ok: false, reason: "인자 부족" },
-        ["--confirm에는 --run --repository --branch --auto-sync --github-connected(모두 확장이 되읽은 실제 값)가 필요하다. 제출하지 않는다."],
+        ["--confirm에는 --run --repository --branch --auto-sync --github-connected --app-access(모두 확장이 되읽거나 확인한 실제 값)가 필요하다. 제출하지 않는다."],
         false
       );
     }
@@ -380,6 +402,7 @@ async function main(): Promise<void> {
         repository: values.repository ?? "",
         branch: values.branch ?? "",
         githubConnected: values["github-connected"] === "true",
+        appAccess: values["app-access"] === "true",
         autoSync: values["auto-sync"] === "true",
         requireAutoSync: values["require-auto-sync"]
       });

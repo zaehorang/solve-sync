@@ -7,7 +7,7 @@ import { checkLoadedBuild, confirmSettings, runPreflight, type ConfirmInput, typ
 import { readRunState } from "./runState";
 import { markerContent } from "./verificationMarker";
 
-const BUILD_ID = "6db7ef0 dist=0123456789ab";
+const BUILD_ID = "6db7ef0 src=aaaaaaaaaaaa dist=0123456789ab";
 const BRANCH = "e2e/run-1800000000000-123e4567-e89b-12d3-a456-426614174000";
 const repository = {
   owner: "owner",
@@ -49,6 +49,7 @@ describe("preflight", () => {
       stateDir,
       readFile: (path) => (path === "/ego/dist/BUILD_ID" ? `${BUILD_ID}\n` : null),
       hashDirectory: () => "0123456789ab",
+      fingerprint: () => "aaaaaaaaaaaa",
       git: (args) => (args[0] === "rev-parse" ? "6db7ef0\n" : "\n"),
       github: github as unknown as PreflightDeps["github"]
     };
@@ -155,7 +156,7 @@ describe("preflight", () => {
     });
 
     it("확장이 읽은 값이 복사본과 다르면 reload를 안내한다", () => {
-      expect(checkLoadedBuild(deps, "1111111 dist=0123456789ab")).toMatch(/reload/u);
+      expect(checkLoadedBuild(deps, "1111111 src=aaaaaaaaaaaa dist=0123456789ab")).toMatch(/reload/u);
     });
 
     it("BUILD_ID가 없으면 복사부터 다시 하라고 한다", () => {
@@ -172,6 +173,10 @@ describe("preflight", () => {
       expect(checkLoadedBuild({ ...deps, git: (a) => (a[0] === "rev-parse" ? "6db7ef0\n" : " M a.ts\n") }, BUILD_ID)).toMatch(
         /dirty/u
       );
+    });
+
+    it("빌드 뒤 소스를 고치고 다시 빌드하지 않았으면 거절한다(--skip-build 같은 낡은 산출물)", () => {
+      expect(checkLoadedBuild({ ...deps, fingerprint: () => "bbbbbbbbbbbb" }, BUILD_ID)).toMatch(/소스/u);
     });
 
     it("복사한 뒤 dist/가 바뀌면 거절한다", () => {
@@ -203,6 +208,7 @@ describe("preflight", () => {
       repository: "Owner/Verification",
       branch: BRANCH,
       githubConnected: true,
+      appAccess: true,
       autoSync: false,
       requireAutoSync: false,
       ...patch
@@ -257,6 +263,14 @@ describe("preflight", () => {
       const runId = await start();
 
       expect(await confirmSettings(deps, readback(runId, { githubConnected: false }))).toMatchObject({ ok: false });
+    });
+
+    it("확장의 App token으로 저장소에 접근하지 못하면 사람이 설치 범위에 추가하도록 알리고 멈춘다", async () => {
+      const runId = await start();
+      const result = await confirmSettings(deps, readback(runId, { appAccess: false }));
+
+      expect(result).toMatchObject({ ok: false, reason: expect.stringContaining("App 설치 범위에 저장소가 없다") });
+      expect(readRunState(stateDir, runId).confirmedAt).toBeUndefined();
     });
 
     it("제출 직전 확인은 Auto Sync가 실제로 켜져 있어야 통과한다", async () => {

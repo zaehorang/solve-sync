@@ -159,8 +159,9 @@ export async function deleteRunBranch(
     { method: "DELETE" }
   );
 
-  // 이미 없으면 그것으로 목적은 달성됐다.
-  if (!response.ok && response.status !== 404 && response.status !== 422) {
+  // 이미 없으면(404) 그것으로 목적은 달성됐다. 422 같은 나머지 실패는 branch가 남아 있다는
+  // 뜻이므로 성공으로 읽지 않는다.
+  if (!response.ok && response.status !== 404) {
     throw new Error(`실행 branch 삭제 실패: HTTP ${response.status}`);
   }
 }
@@ -265,10 +266,12 @@ export async function listCommitsSince(
  * 건너뛴다(2026-08-26 실측: 그렇게 4개가 남아 있었다). 그래서 시작할 때 한 번
  * 쓸어낸다.
  *
- * **이 도구가 만든 이름 형식의 branch만, 이름에 든 생성 시각이 `olderThanMs`보다 오래된
- * 것만 지운다.** 지금 도는 다른 실행의 branch를 지우면 그 실행이 조용히 깨진다. 로컬과 CI가
- * 같은 저장소를 쓰므로 실제로 겹칠 수 있다. 이전 형식(`e2e/{uuid}`)과 사람이 만든 branch는
- * 건드리지 않는다. */
+ * **이 도구가 만든 이름 형식의 branch만, 이름에 든 생성 시각과 끝 commit 시각이 모두
+ * `olderThanMs`보다 오래된 것만 지운다.** 지금 도는 다른 실행의 branch를 지우면 그 실행이
+ * 조용히 깨진다. 로컬과 CI가 같은 저장소를 쓰므로 실제로 겹칠 수 있다. commit이 없는 새
+ * branch의 끝 commit 시각은 default branch의 것이라 오래돼 보이므로 생성 시각이 먼저 막고,
+ * 오래전에 만든 branch라도 최근 commit이 있으면 쓰이는 중이라 남긴다. 이전 형식
+ * (`e2e/{uuid}`)과 사람이 만든 branch는 건드리지 않는다. 삭제가 실패하면 던진다. */
 export async function sweepStaleRunBranches(
   config: VerificationRepositoryConfig,
   olderThanMs = 2 * 60 * 60 * 1000,
@@ -277,7 +280,7 @@ export async function sweepStaleRunBranches(
   const branches = (await requireOk(
     await callGitHub(config, `/repos/${config.owner}/${config.name}/branches?per_page=100`),
     "branch 목록 조회"
-  )) as { name: string }[];
+  )) as { name: string; commit: { sha: string } }[];
 
   const deadline = now() - olderThanMs;
   const swept: string[] = [];
@@ -286,6 +289,15 @@ export async function sweepStaleRunBranches(
     const createdAt = runBranchCreatedAt(branch.name);
 
     if (createdAt === null || createdAt > deadline) {
+      continue;
+    }
+
+    const tip = (await requireOk(
+      await callGitHub(config, `/repos/${config.owner}/${config.name}/commits/${branch.commit.sha}`),
+      "branch 끝 commit 조회"
+    )) as { commit: { committer: { date: string } } };
+
+    if (Date.parse(tip.commit.committer.date) > deadline) {
       continue;
     }
 

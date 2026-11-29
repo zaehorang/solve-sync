@@ -13,7 +13,7 @@ import {
   type SolutionCatalog
 } from "../../src/shared/solutionCatalog";
 import type { CodingPlatform, SupportedLanguage } from "../../src/shared/types";
-import { cleanupRun, codeHash, EXPECTED_COMMITS, judgeStage, STAGES, summarize, type JudgeDeps } from "./judge";
+import { cleanupRun, codeHash, describeCommitMessage, EXPECTED_COMMITS, judgeStage, STAGES, summarize, type JudgeDeps } from "./judge";
 import { readRunState, writeRunState, type RunState } from "./runState";
 
 const nonce = "ego-qa-test";
@@ -307,6 +307,28 @@ describe("judgeStage", () => {
     const checks = await judgeStage(deps, stateFor("swea"), { stage: "accepted-primary", problem: "1", lines: LINES });
 
     expect(summarize(checks).ok).toBe(false);
+  });
+
+  it("두 번째 Accepted의 code가 첫 Accepted와 다르면 실패한다", async () => {
+    const changed = `print(2)\n# ${nonce}\n`;
+    const { deps } = simulate("swea", [STEPS.primary!, { problem: "primary", language: "python3", code: changed }]);
+    const checks = await judgeStage(deps, stateFor("swea"), { ...inputFor("accepted-repeat"), codeHash: codeHash(changed) });
+
+    expect(checks.find((check) => check.name.includes("첫 Accepted와 같은 code"))).toMatchObject({ pass: false });
+    expect(summarize(checks).ok).toBe(false);
+  });
+
+  it("두 번째 Accepted가 첫 Accepted와 같은 code면 그 check가 통과한다", async () => {
+    const { deps } = simulate("swea", stageSteps["accepted-repeat"]);
+    const checks = await judgeStage(deps, stateFor("swea"), inputFor("accepted-repeat"));
+
+    expect(checks.find((check) => check.name.includes("첫 Accepted와 같은 code"))).toMatchObject({ pass: true });
+  });
+
+  it("commit message의 플랫폼·언어 자리도 허용 목록 값이 아니면 가린다", () => {
+    expect(describeCommitMessage("solve: leetcode 1 Two Sum in python3 (rev 2)")).toContain("플랫폼 leetcode, 언어 python3");
+    expect(describeCommitMessage("solve: SECRET_TOKEN_XYZ 1 title in SECRET_LANG (rev 2)")).not.toMatch(/SECRET/u);
+    expect(describeCommitMessage("solve: SECRET_TOKEN_XYZ 1 title in SECRET_LANG (rev 2)")).toMatch(/허용 목록 밖/u);
   });
 
   it("예상 밖 commit message는 원문이 아니라 길이와 hash로만 보여 준다", async () => {

@@ -115,6 +115,26 @@ describe("deleteRunBranch", () => {
   });
 });
 
+describe("deleteRunBranch 응답", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("이미 없으면(404) 성공이고 422와 5xx는 실패다", async () => {
+    for (const [status, fails] of [[204, false], [404, false], [422, true], [500, true]] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status })));
+
+      const result = deleteRunBranch(config, runBranch(0));
+
+      if (fails) {
+        await expect(result).rejects.toThrow(`HTTP ${status}`);
+      } else {
+        await expect(result).resolves.toBeUndefined();
+      }
+    }
+  });
+});
+
 describe("sweepStaleRunBranches", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -130,6 +150,10 @@ describe("sweepStaleRunBranches", () => {
           deleted.push(decodeURIComponent(url.split("/git/refs/heads/")[1] ?? ""));
 
           return new Response(null, { status: 204 });
+        }
+
+        if (url.includes("/commits/")) {
+          return Response.json({ commit: { committer: { date: new Date(NOW - 10 * HOUR).toISOString() } } });
         }
 
         return Response.json(
@@ -150,12 +174,35 @@ describe("sweepStaleRunBranches", () => {
     expect(deleted).toEqual([runBranch(3 * HOUR)]);
   });
 
-  it("branch 끝 commit 시각을 조회하지 않는다", async () => {
-    const fetchMock = vi.fn(async () => Response.json([{ name: runBranch(5 * 60 * 1000), commit: { sha: "tip" } }]));
+  it("생성은 오래됐어도 최근 commit이 있으면 쓰이는 중이라 남긴다", async () => {
+    const deleted: string[] = [];
 
-    vi.stubGlobal("fetch", fetchMock);
-    await sweepStaleRunBranches(config, 2 * HOUR, () => NOW);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "DELETE") {
+          deleted.push(decodeURIComponent(url.split("/git/refs/heads/")[1] ?? ""));
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+          return new Response(null, { status: 204 });
+        }
+
+        if (url.includes("/commits/")) {
+          const recent = url.endsWith("recent");
+
+          return Response.json({ commit: { committer: { date: new Date(NOW - (recent ? 10 * 60 * 1000 : 5 * HOUR)).toISOString() } } });
+        }
+
+        return Response.json([
+          { name: runBranch(3 * HOUR), commit: { sha: "recent" } },
+          { name: `e2e/run-${NOW - 4 * HOUR}-${uuid.replace("0000", "1111")}`, commit: { sha: "old" } }
+        ]);
+      })
+    );
+
+    const swept = await sweepStaleRunBranches(config, 2 * HOUR, () => NOW);
+
+    expect(swept).toEqual([`e2e/run-${NOW - 4 * HOUR}-${uuid.replace("0000", "1111")}`]);
+    expect(deleted).toEqual(swept);
   });
+
 });
