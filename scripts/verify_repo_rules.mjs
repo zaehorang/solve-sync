@@ -64,8 +64,23 @@ function markdownInCodeFolders({ files }) {
     );
 }
 
+// --- src/shared·src/background 로직 파일 옆에 <모듈>.test.ts --------------------
+
+function logicWithoutSiblingTest({ files, fileSet }) {
+  return files
+    .filter((file) => /^src\/(shared|background)\/.+\.ts$/.test(file))
+    .filter((file) => !file.endsWith(".test.ts") && !file.endsWith(".d.ts"))
+    .filter((file) => !fileSet.has(file.replace(/\.ts$/, ".test.ts")))
+    .map(
+      (file) =>
+        `${file}: 같은 디렉터리에 ${file.replace(/^.*\//, "").replace(/\.ts$/, ".test.ts")}를 만든다. ` +
+        "다른 파일의 테스트에 끼워 넣지 않는다."
+    );
+}
+
 const CHECKS = [
-  ["코드 폴더 안의 markdown", markdownInCodeFolders]
+  ["코드 폴더 안의 markdown", markdownInCodeFolders],
+  ["sibling test", logicWithoutSiblingTest]
 ];
 
 export function findViolations(root) {

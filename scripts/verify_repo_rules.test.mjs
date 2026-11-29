@@ -66,3 +66,16 @@ describe("코드 폴더 안의 markdown", () => {
     expect(violations(root, rule)).toEqual([expect.stringContaining("src/a/notes.md")]);
   });
 });
+
+describe("sibling test", () => {
+  it("같은 디렉터리에 <모듈>.test.ts가 없는 로직 파일만 잡는다", () => {
+    const root = repo({ "src/shared/a.ts": "", "src/shared/a.test.ts": "", "src/shared/c.d.ts": "", "src/background/b.ts": "" });
+    expect(violations(root, "sibling test")).toEqual([expect.stringContaining("src/background/b.ts")]);
+  });
+
+  it("sibling test가 끊어진 symlink면 없다고 본다", () => {
+    const root = repo({ "src/shared/a.ts": "" });
+    symlinkSync("missing.test.ts", join(root, "src/shared/a.test.ts"));
+    expect(violations(root, "sibling test")).toEqual([expect.stringContaining("src/shared/a.ts")]);
+  });
+});

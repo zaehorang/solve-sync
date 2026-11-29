@@ -48,7 +48,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 - 변경 전에 관련 `docs/`를 먼저 읽고, docs와 구현이 어긋나면 사용자에게 알린다. 플랫폼 page를 조사하기 전에 `docs/platforms/`를 grep한다. 이미 실측된 사실이 있을 수 있다.
 - 산문은 한국어, 식별자와 도메인 용어는 원문이다. 도메인 용어는 `CONTEXT.md`의 표기를 따르고 새 번역어를 만들지 않는다. 사용자에게 보이는 UI 문구는 `docs/UI_GUIDE.md`의 locale 규칙을 따른다.
 - 치환 기반 편집(`sed`, python `str.replace`)은 반영됐는지 확인한다. 조용히 no-op되면 그 뒤 디버깅이 전부 엉뚱한 곳을 판다.
-- diff는 작고 테스트 가능하게 유지한다. `src/shared`와 `src/background`의 로직 파일은 같은 디렉터리에 `<모듈>.test.ts`를 두고, 버그 수정은 재현 테스트를 먼저 쓴다.
+- diff는 작고 테스트 가능하게 유지한다. 버그 수정은 재현 테스트를 먼저 쓴다.
 - 사용자가 명시적으로 요청하지 않는 한 루트 `README.md`를 수정하지 않는다.
 - 제품/아키텍처 세부 규칙을 이 파일에 복제하지 않는다. 해당 `docs/` 문서를 갱신하고 링크한다.
 
@@ -76,6 +76,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 | 규칙 | 장치 | 증명 |
 |---|---|---|
 | 코드 폴더(`src/`, `e2e/`, `scripts/`) 안에 markdown(`.md`·`.markdown`, 대소문자 무관)을 두지 않는다. 대신 폴더 설명은 `docs/modules/<폴더>.md`에, 그 밖의 문서는 `docs/README.md`의 자리에 둔다. 예외는 `e2e/README.md` 하나다 | `scripts/verify_repo_rules.mjs` · `npm test` | `1c8a7cf`(#119) tree의 `src/*/AGENTS.md`·`e2e/AGENTS.md` 6건에서 실패. 테스트: 대문자 확장자·`.markdown`, 규칙 밖의 읽을 수 없는 폴더 |
+| `src/shared`·`src/background`의 로직 파일에 테스트 없이 두지 않는다. 대신 같은 디렉터리에 `<모듈>.test.ts`를 둔다 | `scripts/verify_repo_rules.mjs` · `npm test` | `9ef8d90`(#28) tree의 `languageRegistry.ts`·`githubAppConfig.ts`에서 실패(#30이 메웠다). 테스트: sibling 없는 로직 파일 |
 
 ## Commands
 저장소 루트에서 실행한다. CI가 같은 명령을 돌린다. Node 하한은 `package.json`의 `engines`가 정하고 `ci.yml`의 `node-version`이 그 하한으로 고정되어 있으므로, 하한을 올릴 때는 두 곳을 함께 바꾼다.
