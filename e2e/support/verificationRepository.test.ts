@@ -152,6 +152,10 @@ describe("sweepStaleRunBranches", () => {
           return new Response(null, { status: 204 });
         }
 
+        if (url.includes("/branches/")) {
+          return Response.json({ name: decodeURIComponent(url.split("/branches/")[1] ?? ""), commit: { sha: "tip" } });
+        }
+
         if (url.includes("/commits/")) {
           return Response.json({ commit: { committer: { date: new Date(NOW - 10 * HOUR).toISOString() } } });
         }
@@ -174,6 +178,35 @@ describe("sweepStaleRunBranches", () => {
     expect(deleted).toEqual([runBranch(3 * HOUR)]);
   });
 
+  it("삭제 직전에 branch를 다시 읽어 그 사이 tip이 바뀌었으면(목록 때와 SHA가 다르면) 건너뛴다", async () => {
+    const deleted: string[] = [];
+    const name = runBranch(3 * HOUR);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "DELETE") {
+          deleted.push(name);
+
+          return new Response(null, { status: 204 });
+        }
+
+        if (url.includes("/branches/")) {
+          return Response.json({ name, commit: { sha: "pushed-meanwhile" } }); // 목록 이후 commit이 올라왔다
+        }
+
+        if (url.includes("/commits/")) {
+          return Response.json({ commit: { committer: { date: new Date(NOW - 10 * HOUR).toISOString() } } });
+        }
+
+        return Response.json([{ name, commit: { sha: "listed" } }]);
+      })
+    );
+
+    expect(await sweepStaleRunBranches(config, 2 * HOUR, () => NOW)).toEqual([]);
+    expect(deleted).toEqual([]);
+  });
+
   it("생성은 오래됐어도 최근 commit이 있으면 쓰이는 중이라 남긴다", async () => {
     const deleted: string[] = [];
 
@@ -184,6 +217,12 @@ describe("sweepStaleRunBranches", () => {
           deleted.push(decodeURIComponent(url.split("/git/refs/heads/")[1] ?? ""));
 
           return new Response(null, { status: 204 });
+        }
+
+        if (url.includes("/branches/")) {
+          const branchName = decodeURIComponent(url.split("/branches/")[1] ?? "");
+
+          return Response.json({ name: branchName, commit: { sha: branchName === runBranch(3 * HOUR) ? "recent" : "old" } });
         }
 
         if (url.includes("/commits/")) {

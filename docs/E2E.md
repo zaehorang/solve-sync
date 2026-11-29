@@ -165,7 +165,7 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 ### 전제
 
 - ego-browser 0.6.3.17의 "solve-sync QA" profile에 `~/.solve-sync-ego/dist`가 unpacked로 설치돼 있고(설치는 사람이 한 번 한다), 네 플랫폼에 로그인돼 있고, GitHub App 연결이 돼 있다.
-- 확장의 GitHub App 설치 범위가 Verification Repository를 포함한다. 확장은 자기 App token으로 commit하므로 `.env`의 token과 별개다. 사전 확인이 `.env`의 token으로 읽을 수 있다는 것은 이를 보장하지 않으므로, skill이 확장 page에서 `github:branches:list`와 `github:connection:test`를 불러 그 결과를 `--confirm --app-access`로 넘긴다. 접근하지 못하면 "App 설치 범위에 저장소가 없다"로 멈추고 사람이 설치 범위에 저장소를 추가한다.
+- 확장의 GitHub App 설치 범위가 Verification Repository를 포함한다. 확장은 자기 App token으로 commit하므로 `.env`의 token과 별개다. 사전 확인이 `.env`의 token으로 읽을 수 있다는 것은 이를 보장하지 않으므로, skill이 확장 page에서 `github:branches:list`와 `github:connection:test`를 불러 그 결과를 `--confirm --app-access`로 넘긴다. 접근하지 못하면 "App 설치 범위에 저장소가 없다"로 멈추고 사람이 설치 범위에 저장소를 추가한다. 쓰기 권한은 따로 확인하지 않는다: App 권한은 저장소별이 아니라 App 설정이라 설치 범위 안의 저장소면 쓰기도 된다고 보며, 이 전제가 깨져 읽기만 되고 쓰기가 403이면 첫 `accepted-primary` 단계의 judge가 commit 0으로 잡는다.
 - `BUILD_ID`는 `<sha7>[+dirty] src=<빌드 입력 fingerprint> dist=<산출물 해시>`다. fingerprint는 HEAD, 추적 파일의 dirty diff, 추적하지 않는 새 소스, `.env*`의 `VITE_*` 줄의 해시이고 사전 확인이 지금 값과 대조한다. 빌드 뒤 소스를 고치고 다시 빌드하지 않았다면 실패한다.
 - 스크립트는 `.env`의 `E2E_GITHUB_REPOSITORY`·`E2E_GITHUB_TOKEN`을 쓴다.
 - **Verification Repository는 저장소 쪽 표식으로 확인한다.** `.env`의 이름과 GitHub이 돌려준 이름이 같다는 것만으로는 실사용 Sync Repository와 구분되지 않는다. default branch 루트에 표식 파일 `.solve-sync-verification.json`이 있고 그 안의 `repository`가 이 저장소 이름과 같을 때만 통과한다. 표식이 없으면 사전 확인과 `--confirm`이 non-zero로 멈춘다. 이 저장소 이름은 코드에 고정하지 않는다([ADR 0020](adr/0020-user-selected-sync-repository-and-branch.md)). 표식은 Verification Repository에 한 번 만든다.

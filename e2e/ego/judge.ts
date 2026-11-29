@@ -160,13 +160,14 @@ export function describeCommitMessage(message: string): string {
     return `형식 밖(길이 ${message.length}, sha256 ${hash})`;
   }
 
-  // 플랫폼·언어 자리도 message가 정한 값이다. 허용 목록에 있는 값만 보인다.
+  // 플랫폼·언어 자리도 message가 정한 값이다. 허용 목록에 있는 값만 보이고, revision 숫자도
+  // 원문이라 형식만 확인한다(기대 revision은 check의 expected에 우리 값으로 있다).
   const platform = PLATFORM_LABELS.has(product[1] ?? "") ? product[1] : "허용 목록 밖";
   const language = SUPPORTED_LANGUAGE_KEYS.some((key) => key === product[2]) ? product[2] : "허용 목록 밖";
 
   return platform === "허용 목록 밖" || language === "허용 목록 밖"
     ? `solve 형식, 플랫폼·언어가 허용 목록 밖(길이 ${message.length}, sha256 ${hash})`
-    : `solve 형식(플랫폼 ${platform}, 언어 ${language}, rev ${product[3]}, 길이 ${message.length}, sha256 ${hash})`;
+    : `solve 형식(플랫폼 ${platform}, 언어 ${language}, 길이 ${message.length}, sha256 ${hash})`;
 }
 
 export async function judgeStage(

@@ -301,6 +301,18 @@ export async function sweepStaleRunBranches(
       continue;
     }
 
+    // 목록을 읽은 뒤 commit이 올라왔을 수 있다. 삭제 직전에 현재 tip을 다시 읽어 목록 때와
+    // 다르면 쓰이는 중이므로 건너뛴다. 나이도 방금 읽은 것이 아니라 목록 때의 tip으로 쟀으니,
+    // tip이 같을 때만 그 판정이 유효하다.
+    const current = (await requireOk(
+      await callGitHub(config, `/repos/${config.owner}/${config.name}/branches/${encodeURIComponent(branch.name)}`),
+      "branch 현재 tip 조회"
+    )) as { commit: { sha: string } };
+
+    if (current.commit.sha !== branch.commit.sha) {
+      continue;
+    }
+
     await deleteRunBranch(config, branch.name);
     swept.push(branch.name);
   }

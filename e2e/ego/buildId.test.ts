@@ -83,6 +83,15 @@ describe("buildId", () => {
       expect(computeSourceFingerprint(dir, fakeGit("", "new.ts\n"))).not.toBe(withNew);
     });
 
+    it(".env의 중복 키 순서가 바뀌면 달라진다(뒤의 값이 이긴다)", () => {
+      writeFileSync(join(dir, ".env"), "VITE_A=1\nVITE_A=2\n");
+      const first = computeSourceFingerprint(dir, fakeGit("", ""));
+
+      writeFileSync(join(dir, ".env"), "VITE_A=2\nVITE_A=1\n");
+
+      expect(computeSourceFingerprint(dir, fakeGit("", ""))).not.toBe(first);
+    });
+
     it(".env의 VITE_ 줄만 입력으로 센다", () => {
       const base = computeSourceFingerprint(dir, fakeGit("", ""));
 

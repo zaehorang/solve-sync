@@ -184,20 +184,26 @@ console.log(fresh.map((e) => ({ status: e.status, platform: e.codingPlatform, er
 - Accepted 단계: `fresh` 중 이 플랫폼의 항목이 `syncing`을 벗어날 때까지(최대 3분) 기다린다. `synced` 하나여야 한다. 그 뒤 judge를 부른다.
 - `run`·`wrong` 단계: 몇 초(최대 30초) 기다린 뒤 `fresh`가 **비어 있어야 한다.** 항목이 생겼으면 상태와 관계없이 실패로 보고하고 멈춘다. judge도 부른다(commit 수는 GitHub이 말한다).
 
-**`run`·`wrong` 단계는 toast도 확인한다.** 공통 계약은 Run과 실패 제출이 새 toast를 만들지 않는다고 정한다. 확장 toast는 `#solve-sync-toast-root`의 open shadow root 안 `section.toast`이고 `data-state`가 Sync 상태(`syncing`·`synced`·`failed` 등)다. 어떤 상태든 **새 toast**가 있으면 실패다. 제출·Run 전에 기준을 잡고, 대기하는 동안 폴링해 일시적인 toast도 잡는다. 문구는 읽지 않고 `data-state`만 본다(페이지 안 글이 아니라 확장이 그리지만 규칙 8을 따른다).
+**`run`·`wrong` 단계는 toast도 확인한다.** 공통 계약은 Run과 실패 제출이 새 toast를 만들지 않는다고 정한다. 확장 toast는 `#solve-sync-toast-root`의 open shadow root 안 `section.toast`이고 `data-state`가 Sync 상태(`syncing`·`synced`·`failed` 등)다. 어떤 상태든 **새 toast**(기준과 다른 노드 — 같은 상태의 새 렌더링 포함)가 있으면 실패다. 제출·Run 전에 기준을 잡고, 대기하는 동안 폴링해 일시적인 toast도 잡는다. 문구는 읽지 않고 `data-state`만 본다(페이지 안 글이 아니라 확장이 그리지만 규칙 8을 따른다).
 
 ```js
-const toastState = () => page.evaluate(() =>
-  document.querySelector("#solve-sync-toast-root")?.shadowRoot?.querySelector("section.toast")?.dataset.state ?? null);
-const baseline = await toastState();                      // Run·제출 전에 한 번
+// 렌더링마다 새 `section.toast` 노드가 만들어지므로 노드마다 번호를 매겨 "같은 상태의 새 toast"도 잡는다.
+const toast = () => page.evaluate(() => {
+  const node = document.querySelector("#solve-sync-toast-root")?.shadowRoot?.querySelector("section.toast");
+  if (!node) return null;
+  const ids = (window.__egoToastIds ??= { map: new WeakMap(), next: 1 });
+  if (!ids.map.has(node)) ids.map.set(node, ids.next++);
+  return { id: ids.map.get(node), state: node.dataset.state };
+});
+const baseline = await toast();                           // Run·제출 전에 한 번
 // ... Run 또는 채점 제출 ...
-const seenStates = new Set();
+const fresh = new Map();                                  // 기준과 다른 노드 = 새 toast
 for (let i = 0; i < 40; i += 1) {                         // 약 20초
-  const s = await toastState();
-  if (s !== null && s !== baseline) seenStates.add(s);
+  const t = await toast();
+  if (t !== null && t.id !== baseline?.id) fresh.set(t.id, t.state);
   await page.waitForTimeout(500);
 }
-console.log({ baseline, newToastStates: [...seenStates] });   // 비어 있어야 한다
+console.log({ baseline: baseline?.state ?? null, newToasts: [...fresh.values()] });   // 비어 있어야 한다
 ```
 
 judge가 실패하면 규칙 1.

@@ -327,6 +327,8 @@ describe("judgeStage", () => {
 
   it("commit message의 플랫폼·언어 자리도 허용 목록 값이 아니면 가린다", () => {
     expect(describeCommitMessage("solve: leetcode 1 Two Sum in python3 (rev 2)")).toContain("플랫폼 leetcode, 언어 python3");
+    // 숫자 자리도 message가 정한 값이다. 형식만 보이고 값은 보이지 않는다.
+    expect(describeCommitMessage("solve: leetcode 1 Two Sum in python3 (rev 987654321)")).not.toContain("987654321");
     expect(describeCommitMessage("solve: SECRET_TOKEN_XYZ 1 title in SECRET_LANG (rev 2)")).not.toMatch(/SECRET/u);
     expect(describeCommitMessage("solve: SECRET_TOKEN_XYZ 1 title in SECRET_LANG (rev 2)")).toMatch(/허용 목록 밖/u);
   });

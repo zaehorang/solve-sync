@@ -128,8 +128,8 @@ export function computeSourceFingerprint(repoRoot: string, git: GitRunner): stri
 
     const lines = readFileSync(join(repoRoot, file), "utf8")
       .split(/\r?\n/u)
-      .filter((line) => /^\s*(export\s+)?VITE_/u.test(line))
-      .sort();
+      // 정렬하지 않는다. 같은 키가 두 번 있으면 뒤의 값이 이기므로 순서가 입력이다.
+      .filter((line) => /^\s*(export\s+)?VITE_/u.test(line));
 
     hash.update(`\0env ${file}\0${lines.join("\n")}`);
   }
