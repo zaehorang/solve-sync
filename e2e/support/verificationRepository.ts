@@ -13,8 +13,25 @@ import type { SyncBranch, SyncRepository } from "../../src/shared/types";
 
 const API_ROOT = "https://api.github.com";
 
-/** 하네스가 만드는 branch의 접두사. 이 접두사가 아니면 지우지 않는다. */
-const RUN_BRANCH_PREFIX = "e2e/";
+/** 하네스가 만드는 run branch의 이름 형식: `e2e/run-{생성 시각 ms}-{uuid}`.
+ *
+ * 접두사 `e2e/`만 보면 사람이 만든 `e2e/...` branch도 지운다. 형식 전체가 맞아야 이 도구가
+ * 만든 것으로 본다. 생성 시각을 이름에 넣는 이유는 나이를 끝 commit 시각이 아니라 생성
+ * 시각으로 재기 위해서다 — commit이 없는 새 branch는 default branch 끝의 오래된 시각을
+ * 물려받아 방금 만든 것이 오래된 것으로 보인다. */
+const RUN_BRANCH_PATTERN = /^e2e\/run-(\d{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/** 이 도구가 만든 run branch인가. */
+export function isRunBranchName(name: string): boolean {
+  return RUN_BRANCH_PATTERN.test(name);
+}
+
+/** run branch 이름에서 생성 시각(epoch ms). 형식이 아니면 `null`. */
+export function runBranchCreatedAt(name: string): number | null {
+  const match = RUN_BRANCH_PATTERN.exec(name);
+
+  return match === null ? null : Number(match[1]);
+}
 
 export interface VerificationRepositoryConfig {
   readonly token: string;
@@ -98,7 +115,8 @@ export async function fetchSyncRepository(
 /** 실행마다 고유 branch를 default branch 끝에서 딴다. */
 export async function createRunBranch(
   config: VerificationRepositoryConfig,
-  repository: SyncRepository
+  repository: SyncRepository,
+  now: () => number = Date.now
 ): Promise<SyncBranch> {
   const head = (await requireOk(
     await callGitHub(
@@ -108,7 +126,7 @@ export async function createRunBranch(
     "default branch ref 조회"
   )) as { object: { sha: string } };
 
-  const name = `${RUN_BRANCH_PREFIX}${randomUUID()}`;
+  const name = `e2e/run-${now()}-${randomUUID()}`;
 
   await requireOk(
     await callGitHub(config, `/repos/${config.owner}/${config.name}/git/refs`, {
@@ -121,15 +139,15 @@ export async function createRunBranch(
   return { name, sha: head.object.sha, protected: false };
 }
 
-/** 하네스가 만든 branch만 지운다.
+/** 하네스가 만든 run branch만 지운다.
  *
- * 접두사 검사는 형식이 아니라 안전장치다. 여기에 default branch 이름이
- * 흘러 들어오는 경로가 생기면 저장소가 통째로 날아간다. */
+ * 이름 형식 검사는 형식이 아니라 안전장치다. 여기에 default branch 이름이나 사람이 만든
+ * branch 이름이 흘러 들어오는 경로가 생기면 저장소가 통째로 날아간다. */
 export async function deleteRunBranch(
   config: VerificationRepositoryConfig,
   branchName: string
 ): Promise<void> {
-  if (!branchName.startsWith(RUN_BRANCH_PREFIX)) {
+  if (!isRunBranchName(branchName)) {
     throw new Error(
       `하네스가 만들지 않은 branch는 지우지 않는다: ${branchName}`
     );
@@ -241,40 +259,33 @@ export async function listCommitsSince(
     .map((commit) => ({ sha: commit.sha, message: commit.commit.message }));
 }
 
-/** 실행이 강제로 끊겨 남은 branch를 치운다.
+/** 실행이 강제로 끊겨 남은 run branch를 치운다.
  *
  * 정리는 `finally`에 있지만 test timeout이나 프로세스 강제 종료는 그것을
  * 건너뛴다(2026-08-26 실측: 그렇게 4개가 남아 있었다). 그래서 시작할 때 한 번
  * 쓸어낸다.
  *
- * **나이 제한을 둔다.** 지금 도는 다른 실행의 branch를 지우면 그 실행이
- * 조용히 깨진다. 로컬과 CI가 같은 저장소를 쓰므로 실제로 겹칠 수 있다. */
+ * **이 도구가 만든 이름 형식의 branch만, 이름에 든 생성 시각이 `olderThanMs`보다 오래된
+ * 것만 지운다.** 지금 도는 다른 실행의 branch를 지우면 그 실행이 조용히 깨진다. 로컬과 CI가
+ * 같은 저장소를 쓰므로 실제로 겹칠 수 있다. 이전 형식(`e2e/{uuid}`)과 사람이 만든 branch는
+ * 건드리지 않는다. */
 export async function sweepStaleRunBranches(
   config: VerificationRepositoryConfig,
-  olderThanMs = 2 * 60 * 60 * 1000
+  olderThanMs = 2 * 60 * 60 * 1000,
+  now: () => number = Date.now
 ): Promise<string[]> {
   const branches = (await requireOk(
     await callGitHub(config, `/repos/${config.owner}/${config.name}/branches?per_page=100`),
     "branch 목록 조회"
-  )) as { name: string; commit: { sha: string } }[];
+  )) as { name: string }[];
 
+  const deadline = now() - olderThanMs;
   const swept: string[] = [];
-  const deadline = Date.now() - olderThanMs;
 
   for (const branch of branches) {
-    if (!branch.name.startsWith(RUN_BRANCH_PREFIX)) {
-      continue;
-    }
+    const createdAt = runBranchCreatedAt(branch.name);
 
-    const commit = (await requireOk(
-      await callGitHub(
-        config,
-        `/repos/${config.owner}/${config.name}/commits/${branch.commit.sha}`
-      ),
-      "commit 시각 조회"
-    )) as { commit: { committer: { date: string } } };
-
-    if (Date.parse(commit.commit.committer.date) > deadline) {
+    if (createdAt === null || createdAt > deadline) {
       continue;
     }
 

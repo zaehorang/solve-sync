@@ -1,14 +1,15 @@
 /** ego QA 사전 확인. 실패하면 제출하지 않는다.
  *
  * 되돌릴 수 없는 것은 실제 제출뿐이다. 그 앞에서 기계가 볼 수 있는 것을 전부 본다:
- * 대상 저장소가 Verification Repository인가, ego에 로드된 확장이 이번 빌드인가. 통과하면
+ * 대상 저장소가 표식(`.solve-sync-verification.json`)으로 Verification Repository임을 밝히는가, ego에 로드된 확장이 이번 빌드인가. 통과하면
  * run branch와 nonce를 만들고 실행 상태 파일에 적는다. 에이전트는 이 출력의 값만 쓴다.
  *
  * 두 단계다.
  *   1. `--platform <p> --loaded-build-id "<확장 page가 읽은 BUILD_ID>"`
  *      → run branch 생성, 상태 파일 기록, 확장에 넣을 값 출력
- *   2. `--confirm --run <id> --repository o/n --branch b --auto-sync true|false`
- *      → 에이전트가 확장 설정을 되읽은 값이 상태 파일과 같은지 확인
+ *   2. `--confirm --run <id> --repository o/n --branch b --github-connected <bool> --auto-sync <bool> [--require-auto-sync]`
+ *      → 에이전트가 되읽은 확장의 실제 설정이 지금 저장소 표식과 이번 run branch에 맞는지 확인.
+ *        Auto Sync를 켜기 전에 한 번, 켠 뒤 제출 직전마다 `--require-auto-sync`로 한 번
  *
  * usage: node --import ./e2e/ego/register.mjs e2e/ego/preflight.ts ...
  */
@@ -28,9 +29,14 @@ import {
   createRunBranch,
   deleteRunBranch,
   fetchSyncRepository,
+  isRunBranchName,
+  listCommitsSince,
+  readFileAtRef,
   readVerificationRepositoryConfig,
-  sweepStaleRunBranches
+  sweepStaleRunBranches,
+  type VerificationRepositoryConfig
 } from "../support/verificationRepository";
+import { checkMarker, MARKER_PATH } from "./verificationMarker";
 import {
   BUILD_ID_FILE,
   gitRunnerIn,
@@ -64,6 +70,8 @@ export interface PreflightDeps {
     readonly sweepStaleRunBranches: typeof sweepStaleRunBranches;
     readonly createRunBranch: typeof createRunBranch;
     readonly deleteRunBranch: typeof deleteRunBranch;
+    readonly readFileAtRef: typeof readFileAtRef;
+    readonly listCommitsSince: typeof listCommitsSince;
   };
 }
 
@@ -126,6 +134,38 @@ export function checkLoadedBuild(deps: PreflightDeps, loadedBuildId: string): st
   return null;
 }
 
+/** 대상이 Verification Repository인지 저장소 쪽 표식으로 확인한다.
+ *
+ * 설정한 이름과 GitHub이 돌려준 이름이 같은지만으로는 부족하다 — 설정이 실사용 Sync
+ * Repository를 가리켜도 둘은 같다. default branch 루트의 표식 파일(`MARKER_PATH`)이 이
+ * 저장소를 가리켜야 통과한다. */
+async function verifyRepository(
+  deps: Pick<PreflightDeps, "github">,
+  config: VerificationRepositoryConfig
+): Promise<{ repository: SyncRepository } | { reason: string }> {
+  let repository: SyncRepository;
+  let marker: string | null;
+
+  try {
+    repository = await deps.github.fetchSyncRepository(config);
+    marker = await deps.github.readFileAtRef(config, MARKER_PATH, repository.defaultBranch);
+  } catch (error) {
+    return { reason: `Verification Repository를 읽지 못했다: ${error instanceof Error ? error.message : String(error)}` };
+  }
+
+  const expected = `${config.owner}/${config.name}`.toLowerCase();
+
+  // 설정이 가리킨 저장소와 GitHub가 돌려준 저장소가 같아야 한다. 저장소 이름 변경이나
+  // 이전으로 다른 저장소를 가리키게 된 경우를 걸러낸다.
+  if (repository.fullName.toLowerCase() !== expected) {
+    return { reason: `설정한 저장소(${expected})와 GitHub이 돌려준 저장소(${repository.fullName})가 다르다.` };
+  }
+
+  const markerProblem = checkMarker(marker, repository.fullName);
+
+  return markerProblem === null ? { repository } : { reason: markerProblem };
+}
+
 export async function runPreflight(
   deps: PreflightDeps,
   input: { platform: string; loadedBuildId: string }
@@ -146,21 +186,13 @@ export async function runPreflight(
     return fail(buildProblem);
   }
 
-  let repository;
+  const verified = await verifyRepository(deps, config);
 
-  try {
-    repository = await deps.github.fetchSyncRepository(config);
-  } catch (error) {
-    return fail(`Verification Repository를 읽지 못했다: ${error instanceof Error ? error.message : String(error)}`);
+  if ("reason" in verified) {
+    return fail(verified.reason);
   }
 
-  const expected = `${config.owner}/${config.name}`.toLowerCase();
-
-  // 설정이 가리킨 저장소와 GitHub가 돌려준 저장소가 같아야 한다. 저장소 이름 변경이나
-  // 이전으로 다른 저장소를 가리키게 된 경우를 걸러낸다.
-  if (repository.fullName.toLowerCase() !== expected) {
-    return fail(`설정한 저장소(${expected})와 GitHub이 돌려준 저장소(${repository.fullName})가 다르다.`);
-  }
+  const repository = verified.repository;
 
   let swept: string[];
   let branch;
@@ -212,27 +244,69 @@ export async function runPreflight(
 
 export interface ConfirmInput {
   readonly runId: string;
+  /** 확장의 `settings:read`가 돌려준 값. 쓴 응답이 아니라 되읽은 값이다. */
   readonly repository: string;
   readonly branch: string;
+  readonly githubConnected: boolean;
   readonly autoSync: boolean;
+  /** 제출 직전 확인이면 `true`. Auto Sync가 켜져 있어야 통과한다. */
+  readonly requireAutoSync: boolean;
 }
 
-/** 확장 설정을 되읽은 값이 상태 파일과 같은지. 같으면 `confirmedAt`을 기록한다.
- *
- * 설정을 쓴 응답이 아니라 `settings:read`로 되읽은 값을 넘겨야 한다. 이 확인이 통과하기
- * 전에는 Auto Sync를 켜지 않고 제출하지 않는다 — 틀린 대상에 쓰는 실수는 되돌릴 수 없다. */
-export function confirmSettings(
-  deps: Pick<PreflightDeps, "stateDir" | "now">,
-  input: ConfirmInput
-): { ok: true; autoSync: boolean } | { ok: false; reason: string } {
-  const state = readRunState(deps.stateDir, input.runId);
+export type ConfirmResult =
+  | { ok: true; autoSync: boolean }
+  | { ok: false; reason: string };
 
-  if (input.repository.toLowerCase() !== state.repository.toLowerCase()) {
-    return { ok: false, reason: `확장의 Sync Repository(${input.repository})가 Verification Repository(${state.repository})가 아니다.` };
+/** 확장의 실제 설정이 지금 저장소의 표식과 이번 run branch에 맞는지 확인한다.
+ *
+ * 기준은 상태 파일이 아니라 **지금 GitHub의 Verification Repository(표식 포함)** 와 확장이
+ * 실제로 돌려준 값이다. 상태 파일이 틀려 있거나 저장소가 바뀌었어도 틀린 대상에 제출하지
+ * 않는다. 하나라도 어긋나면 실패이고 제출하지 않는다. 같으면 `confirmedAt`을 기록한다. */
+export async function confirmSettings(
+  deps: Pick<PreflightDeps, "env" | "stateDir" | "now" | "github">,
+  input: ConfirmInput
+): Promise<ConfirmResult> {
+  const state = readRunState(deps.stateDir, input.runId);
+  const config = readVerificationRepositoryConfig(deps.env);
+
+  if (config === null) {
+    return { ok: false, reason: "E2E_GITHUB_REPOSITORY와 E2E_GITHUB_TOKEN이 .env에 없다." };
   }
 
-  if (input.branch !== state.branch) {
+  if (`${config.owner}/${config.name}`.toLowerCase() !== state.repository.toLowerCase()) {
+    return { ok: false, reason: `이 run의 저장소(${state.repository})가 지금 설정한 저장소와 다르다.` };
+  }
+
+  const verified = await verifyRepository(deps, config);
+
+  if ("reason" in verified) {
+    return { ok: false, reason: verified.reason };
+  }
+
+  if (input.repository.toLowerCase() !== verified.repository.fullName.toLowerCase()) {
+    return {
+      ok: false,
+      reason: `확장의 Sync Repository(${input.repository})가 Verification Repository(${verified.repository.fullName})가 아니다.`
+    };
+  }
+
+  if (!isRunBranchName(state.branch) || input.branch !== state.branch) {
     return { ok: false, reason: `확장의 Sync Branch(${input.branch})가 이번 run branch(${state.branch})가 아니다.` };
+  }
+
+  try {
+    // run branch가 지금도 있고 base 위에 있는지. 없으면 throw한다.
+    await deps.github.listCommitsSince(config, state.branch, state.baseSha);
+  } catch (error) {
+    return { ok: false, reason: `run branch를 확인하지 못했다: ${error instanceof Error ? error.message : String(error)}` };
+  }
+
+  if (!input.githubConnected) {
+    return { ok: false, reason: "확장이 GitHub에 연결돼 있지 않다(isGithubConnected=false)." };
+  }
+
+  if (input.requireAutoSync && !input.autoSync) {
+    return { ok: false, reason: "Auto Sync가 꺼져 있다. 제출 직전에는 켜져 있어야 한다." };
   }
 
   writeRunState(deps.stateDir, { ...state, confirmedAt: deps.now().toISOString() });
@@ -251,7 +325,14 @@ function defaultDeps(repoRoot: string, env: NodeJS.ProcessEnv): PreflightDeps {
     readFile: (path) => (existsSync(path) ? readFileSync(path, "utf8") : null),
     hashDirectory,
     git: gitRunnerIn(repoRoot),
-    github: { fetchSyncRepository, sweepStaleRunBranches, createRunBranch, deleteRunBranch }
+    github: {
+      fetchSyncRepository,
+      sweepStaleRunBranches,
+      createRunBranch,
+      deleteRunBranch,
+      readFileAtRef,
+      listCommitsSince
+    }
   };
 }
 
@@ -277,28 +358,36 @@ async function main(): Promise<void> {
       run: { type: "string" },
       repository: { type: "string" },
       branch: { type: "string" },
-      "auto-sync": { type: "string" }
+      "auto-sync": { type: "string" },
+      "github-connected": { type: "string" },
+      "require-auto-sync": { type: "boolean", default: false }
     }
   });
   const deps = defaultDeps(repoRoot, process.env);
 
   if (values.confirm) {
-    if (!values.run || !values.repository || !values.branch || !values["auto-sync"]) {
-      emit({ ok: false, reason: "인자 부족" }, ["--confirm에는 --run --repository --branch --auto-sync가 필요하다. 제출하지 않는다."], false);
+    if (!values.run || !values.repository || !values.branch || !values["auto-sync"] || !values["github-connected"]) {
+      emit(
+        { ok: false, reason: "인자 부족" },
+        ["--confirm에는 --run --repository --branch --auto-sync --github-connected(모두 확장이 되읽은 실제 값)가 필요하다. 제출하지 않는다."],
+        false
+      );
     }
 
     try {
-      const result = confirmSettings(deps, {
+      const result = await confirmSettings(deps, {
         runId: values.run ?? "",
         repository: values.repository ?? "",
         branch: values.branch ?? "",
-        autoSync: values["auto-sync"] === "true"
+        githubConnected: values["github-connected"] === "true",
+        autoSync: values["auto-sync"] === "true",
+        requireAutoSync: values["require-auto-sync"]
       });
 
       emit(
         result,
         result.ok
-          ? ["확장 설정이 이번 run과 같다. Auto Sync를 켜도 된다."]
+          ? [`확장 설정이 이번 run과 같다. Auto Sync: ${result.autoSync ? "켜짐" : "꺼짐"}.`]
           : [`확인 실패: ${result.reason}`, "제출하지 않는다. Auto Sync를 끄고 설정을 다시 넣는다."],
         result.ok
       );

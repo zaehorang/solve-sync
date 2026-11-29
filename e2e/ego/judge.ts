@@ -7,11 +7,12 @@
  * 단계(= `docs/platforms/README.md` 검증 공통 계약의 2~8단계)마다 한 번 부른다.
  * 기댓값은 누적이다 — 각 단계는 앞 단계까지의 commit을 그대로 포함한다.
  *
- *   --run <id> --stage <단계> [--problem <문제 id>] [--primary-problem <문제 id>] [--lines <n>]
+ *   --run <id> --stage <단계> [--problem <문제 id>] [--primary-problem <문제 id>] [--lines <n>] [--code-hash <hash>]
  *   --run <id> --cleanup
  *
  * usage: node --import ./e2e/ego/register.mjs e2e/ego/judge.ts ...
  */
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -19,6 +20,7 @@ import { fileURLToPath } from "node:url";
 
 import { buildGitHubCommitMessage } from "../../src/background/client/github";
 import { buildSolutionPath } from "../../src/shared/paths";
+import { mergeReadmeManagedBlock, renderManagedReadmeTable } from "../../src/shared/readme";
 import { getPlatformPolicy } from "../../src/shared/platformPolicy";
 import {
   parseSolutionCatalogJson,
@@ -108,6 +110,8 @@ export interface JudgeInput {
   readonly primaryProblem?: string;
   /** 이번 단계에서 제출한 code의 `code.split("\n").length`. */
   readonly lines?: number;
+  /** 제출 직전 editor를 되읽은 code의 `codeHash`. */
+  readonly codeHash?: string;
 }
 
 export interface JudgeDeps {
@@ -115,6 +119,14 @@ export interface JudgeDeps {
   readonly listCommitsSince: typeof listCommitsSince;
   readonly fetchCommit: typeof fetchCommit;
   readonly readFileAtRef: typeof readFileAtRef;
+}
+
+/** code의 비교용 hash(sha256 앞 12자). 줄 끝 형식(CRLF)과 끝 공백을 무시한다.
+ *
+ * 에이전트가 editor를 되읽은 값과 저장소에 commit된 값이 같은지 본다. 원문을 주고받지 않고
+ * hash만 주고받는다. skill의 ego 스니펫이 같은 정규화로 계산한다. */
+export function codeHash(text: string): string {
+  return createHash("sha256").update(text.replace(/\r\n/gu, "\n").trimEnd()).digest("hex").slice(0, 12);
 }
 
 function lineCount(text: string): number {
@@ -131,6 +143,19 @@ export function isStage(value: string): value is Stage {
   return STAGES.some((stage) => stage === value);
 }
 
+/** 예상 밖 commit message를 원문 없이 설명한다.
+ *
+ * run branch에는 사람이나 다른 도구가 쓴 message가 있을 수 있다. 제품 형식이면 형식의 안전한
+ * 필드(플랫폼 라벨, 언어, revision)만, 아니면 길이와 hash만 보인다. 문제 제목도 뺀다. */
+export function describeCommitMessage(message: string): string {
+  const hash = createHash("sha256").update(message).digest("hex").slice(0, 12);
+  const product = /^solve: (\S+) \S+ .+ in (\S+) \(rev (\d+)\)$/u.exec(message);
+
+  return product === null
+    ? `형식 밖(길이 ${message.length}, sha256 ${hash})`
+    : `solve 형식(플랫폼 ${product[1]}, 언어 ${product[2]}, rev ${product[3]}, 길이 ${message.length}, sha256 ${hash})`;
+}
+
 export async function judgeStage(
   deps: JudgeDeps,
   state: RunState,
@@ -141,6 +166,7 @@ export async function judgeStage(
   const policy = getPlatformPolicy(state.platform);
   const isAcceptedStage = ACCEPTED_STAGES.includes(input.stage);
   const commits: BranchCommit[] = await deps.listCommitsSince(deps.config, state.branch, state.baseSha);
+  const read = (path: string, ref: string): Promise<string | null> => deps.readFileAtRef(deps.config, path, ref);
 
   checks.push({
     name: "run branch의 commit 수",
@@ -149,7 +175,7 @@ export async function judgeStage(
     actual: commits.length
   });
 
-  const catalogText = await deps.readFileAtRef(deps.config, policy.solutionCatalogPath, state.branch);
+  const catalogText = await read(policy.solutionCatalogPath, state.branch);
 
   if (catalogText === null) {
     checks.push({ name: "Solution Catalog 존재", pass: false, expected: policy.solutionCatalogPath, actual: "없음" });
@@ -185,6 +211,11 @@ export async function judgeStage(
     finalRevisions.set(`${commit.problem}/${commit.language}`, commit.revision);
   }
 
+  // 앞 commit의 저장소 상태. 첫 commit은 base의 상태와 비교한다.
+  let previousRef = state.baseSha;
+  let previousCatalogText = await read(policy.solutionCatalogPath, previousRef);
+  let previousReadme = await read(policy.solutionReadmePath, previousRef);
+
   for (const [index, want] of expected.entries()) {
     const problem = problemOf(want.problem);
     const label = `#${index + 1} ${want.problem}/${want.language} rev ${want.revision}`;
@@ -212,23 +243,47 @@ export async function judgeStage(
       name: `${label}: commit message`,
       pass: commit.message === wantMessage,
       expected: wantMessage,
-      actual: commit.message
+      actual: commit.message === wantMessage ? wantMessage : describeCommitMessage(commit.message)
     });
 
     const solutionPath = buildSolutionPath(state.platform, problem, want.language);
-    const summary: CommitSummary = await deps.fetchCommit(deps.config, commit.sha);
-    const missing = [solutionPath, policy.solutionReadmePath, policy.solutionCatalogPath].filter(
-      (path) => !summary.changedPaths.includes(path)
-    );
+    const [summary, content, previousContent, nextCatalogText, nextReadme] = await Promise.all([
+      deps.fetchCommit(deps.config, commit.sha),
+      read(solutionPath, commit.sha),
+      read(solutionPath, previousRef),
+      read(policy.solutionCatalogPath, commit.sha),
+      read(policy.solutionReadmePath, commit.sha)
+    ]);
+
+    // 이 commit이 바꿔야 하는 파일을 제품의 함수로 계산한다. 같은 code를 다시 제출하면
+    // Solution File과 README 내용은 그대로이고 Catalog만 바뀐다 — 세 파일이 항상 함께
+    // 바뀐다고 가정하면 정상 commit을 실패로 읽는다.
+    const nextCatalog = nextCatalogText === null ? null : parseSolutionCatalogJson(nextCatalogText);
+    const projectedReadme =
+      nextCatalog === null
+        ? null
+        : mergeReadmeManagedBlock(previousReadme, renderManagedReadmeTable(nextCatalog, state.platform), state.platform);
 
     checks.push({
-      name: `${label}: Solution File·README·Catalog를 함께 변경`,
-      pass: missing.length === 0,
-      expected: "3개",
-      actual: missing.length === 0 ? "3개" : `빠짐: ${missing.join(", ")}`
+      name: `${label}: Solution README가 Catalog의 projection`,
+      pass: projectedReadme !== null && nextReadme === projectedReadme,
+      expected: "projection과 같음",
+      actual: nextReadme === null ? "README 없음" : nextReadme === projectedReadme ? "같음" : `다름(길이 ${nextReadme.length})`
     });
 
-    const content = await deps.readFileAtRef(deps.config, solutionPath, commit.sha);
+    const expectedPaths = [
+      ...(nextCatalogText !== previousCatalogText ? [policy.solutionCatalogPath] : []),
+      ...(projectedReadme !== null && projectedReadme !== (previousReadme ?? "") ? [policy.solutionReadmePath] : []),
+      ...(content !== null && content !== previousContent ? [solutionPath] : [])
+    ].sort();
+    const actualPaths = [...summary.changedPaths].sort();
+
+    checks.push({
+      name: `${label}: 변경 경로`,
+      pass: expectedPaths.join("\n") === actualPaths.join("\n"),
+      expected: expectedPaths.join(", "),
+      actual: actualPaths.join(", ")
+    });
 
     checks.push({
       name: `${label}: Solution File에 이번 실행의 nonce`,
@@ -237,21 +292,41 @@ export async function judgeStage(
       actual: content === null ? "파일 없음" : content.includes(state.nonce) ? "포함" : "없음"
     });
 
-    if (isAcceptedStage && index === expected.length - 1 && content !== null && input.lines !== undefined) {
-      checks.push({
-        name: `${label}: 최신 Solution File의 줄 수`,
-        pass: lineCount(content) === input.lines,
-        expected: input.lines,
-        actual: lineCount(content),
-        // LeetCode의 code는 background가 GraphQL로 가져온 것이라 editor가 넣은 줄 수와 같다고
-        // 보장하지 못한다(full-cycle도 LeetCode는 줄 수를 단언하지 않았다). 값은 남긴다.
-        ...(state.platform === "leetcode" ? { advisory: true } : {})
-      });
+    if (isAcceptedStage && index === expected.length - 1 && content !== null) {
+      // LeetCode의 code는 background가 GraphQL로 가져온 것이라 editor가 넣은 값과 같다고
+      // 보장하지 못한다(full-cycle도 LeetCode는 줄 수를 단언하지 않았다). 줄 수는 값만 남긴다.
+      // 내용 hash는 공통 계약 6단계(저장된 풀이가 관찰한 시점의 code와 같다)라 모두 단언한다.
+      if (input.lines !== undefined) {
+        checks.push({
+          name: `${label}: 최신 Solution File의 줄 수`,
+          pass: lineCount(content) === input.lines,
+          expected: input.lines,
+          actual: lineCount(content),
+          ...(state.platform === "leetcode" ? { advisory: true } : {})
+        });
+      }
+
+      if (input.codeHash !== undefined) {
+        checks.push({
+          name: `${label}: 최신 Solution File의 내용 hash`,
+          pass: codeHash(content) === input.codeHash,
+          expected: input.codeHash,
+          actual: codeHash(content)
+        });
+      }
     }
+
+    previousRef = commit.sha;
+    previousCatalogText = nextCatalogText;
+    previousReadme = nextReadme;
   }
 
   if (isAcceptedStage && input.lines === undefined) {
     checks.push({ name: "최신 Solution File의 줄 수", pass: false, expected: "--lines", actual: "넘기지 않았다" });
+  }
+
+  if (isAcceptedStage && input.codeHash === undefined) {
+    checks.push({ name: "최신 Solution File의 내용 hash", pass: false, expected: "--code-hash", actual: "넘기지 않았다" });
   }
 
   for (const [key, revision] of finalRevisions) {
@@ -302,6 +377,13 @@ export async function cleanupRun(
   deps: { config: VerificationRepositoryConfig; deleteRunBranch: typeof deleteRunBranch; stateDir: string; now: () => Date },
   state: RunState
 ): Promise<void> {
+  // 상태 파일이 가리키는 저장소가 지금 설정한 저장소와 다르면 다른 저장소의 branch를 지울 수 있다.
+  if (`${deps.config.owner}/${deps.config.name}`.toLowerCase() !== state.repository.toLowerCase()) {
+    throw new Error(
+      `이 run의 저장소(${state.repository})가 지금 설정한 저장소와 다르다. 아무것도 지우지 않는다.`
+    );
+  }
+
   await deps.deleteRunBranch(deps.config, state.branch);
   writeRunState(deps.stateDir, { ...state, cleanedAt: deps.now().toISOString() });
 }
@@ -321,6 +403,7 @@ async function main(): Promise<void> {
       problem: { type: "string" },
       "primary-problem": { type: "string" },
       lines: { type: "string" },
+      "code-hash": { type: "string" },
       cleanup: { type: "boolean", default: false }
     }
   });
@@ -362,6 +445,7 @@ async function main(): Promise<void> {
       stage: values.stage,
       problem: values.problem,
       primaryProblem: values["primary-problem"],
+      codeHash: values["code-hash"],
       ...(lines === undefined || Number.isNaN(lines) ? {} : { lines })
     }
   );
