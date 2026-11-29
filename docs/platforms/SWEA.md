@@ -256,6 +256,8 @@ route 전환도 같은 날 확인했다. 1206 풀이 window를 닫고 같은 URL
 | 주력 | 1206 `[S/W 문제해결 기본] 1일차 - View` | `AV134DPqAA8CFAYh` |
 | route 전환 확인용 | 1859 `백만 장자 프로젝트` | `AV5LrsUaDxcDFAXc` |
 
+이 표는 Contract Check·캡처의 기준이다. ego QA([E2E](../E2E.md#ego-qa))의 이동 문제는 2072 `홀수만 더하기`(`AV5QSEhaA5sDFAUq`)로 따로 정했다. 용도가 달라 같은 문제로 맞추지 않는다.
+
 하나를 미리 알고 시작한다.
 
 - **SWEA Python 제출에서 `import sys`가 컴파일 오류로 거부된다**(2026-08-18 관찰). 검증용 풀이는 `input()`으로 작성한다.

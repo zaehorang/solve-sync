@@ -392,7 +392,8 @@ Vitest suite는 in-memory adapter만 사용한다. 실제 GitHub나 Coding Platf
 Vitest 밖의 검증은 네 계층이다. 계층 정의와 각 계층이 잡지 못하는 것은 [Coding Platform 연동 계약](platforms/README.md#검증-공통-계약)이 source of truth다.
 
 - **Sealed E2E**와 **GitHub write**는 매 Pull Request에서 실행한다.
-- **Contract Check**와 **풀사이클**은 Verification Profile의 로그인 세션이 필요해 CI에 배선하지 않는다.
+- **Contract Check**와 **ego QA**는 로그인 세션이 필요해 CI에 배선하지 않는다. ego QA는 사용자가 승인한 실행 단위에서만 실제 제출을 한다([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)).
+- ego QA는 Playwright 풀사이클(`e2e/full-cycle.spec.ts`)을 대체한다. 풀사이클은 다음 PR에서 지우며, 그때까지 코드로는 남아 있다.
 
 #### 각 계층이 태우는 구간
 
@@ -412,14 +413,14 @@ flowchart TB
     direction LR
     c1["실제 page<br/>로그인 세션"] --> c2["Adapter 전제가<br/>아직 맞는가"]
   end
-  subgraph D["D · 풀사이클 — 릴리스 전 · 사람 · 되돌릴 수 없음"]
+  subgraph D["D · ego QA — 릴리스 전 · 승인 후 · 되돌릴 수 없음"]
     direction LR
-    d1["실제 page<br/>실제 채점 제출"] --> d2["content script<br/>프로덕션"] --> d3["background<br/>프로덕션"] --> d4["Verification Repository<br/>실제 commit"]
+    d1["ego 브라우저의 실제 page<br/>실제 채점 제출"] --> d2["content script<br/>프로덕션"] --> d3["background<br/>프로덕션"] --> d4["Verification Repository<br/>run branch의 실제 commit"] --> d5["스크립트가<br/>밖에서 판정"]
   end
   A ~~~ B ~~~ C ~~~ D
 ```
 
-B가 content script를 건너뛰는 것이 이 그림의 요점이다. 그래서 B가 실패하면 원인이 GitHub 경로 하나로 좁혀지고, 반대로 B는 감지를 전혀 검증하지 못한다. A가 그 구간을 맡는다. C는 흐름을 태우지 않고 전제만 재며, 넷 중 D만 줄 전체를 실제로 태운다.
+B가 content script를 건너뛰는 것이 이 그림의 요점이다. 그래서 B가 실패하면 원인이 GitHub 경로 하나로 좁혀지고, 반대로 B는 감지를 전혀 검증하지 못한다. A가 그 구간을 맡는다. C는 흐름을 태우지 않고 전제만 재며, 넷 중 D만 줄 전체를 실제로 태운다. D의 성공 판정은 에이전트의 눈이 아니라 GitHub의 상태를 스크립트가 보고 정한다.
 
 #### 언제 도는가
 
@@ -436,7 +437,7 @@ flowchart TB
   subgraph HUMAN["사람 — headed 브라우저와 로그인 세션이 필요하다"]
     direction TB
     ui["플랫폼이 UI를<br/>바꾼 듯할 때"] --> C["C Contract Check"]
-    rel["릴리스 전"] --> D["D 풀사이클"]
+    rel["릴리스 전"] --> D["D ego QA"]
     rel --> M["수동 검증 체크리스트"]
     dom["플랫폼 DOM이 바뀌어<br/>fixture가 낡으면"] --> cap["캡처"]
   end
@@ -453,7 +454,7 @@ flowchart TB
 
 **유지되는 것.** 제품 코드는 GitHub repository나 branch를 기본값으로 고정하지 않는다. 이건 제품 규칙이며 그대로다. Vitest suite도 GitHub 네트워크를 타지 않는다.
 
-**바뀌는 것.** 검증 하네스는 Verification Repository를 대상으로 실제 commit을 만들 수 있다. 이 계층이 없으면 commit payload, Solution README projection과 Solution Catalog projection이 실제 GitHub에서 맞는지를 릴리스 전 풀사이클까지 아무도 확인하지 않는다.
+**바뀌는 것.** 검증 하네스는 Verification Repository를 대상으로 실제 commit을 만들 수 있다. 이 계층이 없으면 commit payload, Solution README projection과 Solution Catalog projection이 실제 GitHub에서 맞는지를 릴리스 전 ego QA까지 아무도 확인하지 않는다.
 
 **대신 지키는 제약.**
 

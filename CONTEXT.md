@@ -65,7 +65,7 @@ _Avoid_: Detection result, accepted state, snapshot
 _Avoid_: Mock e2e, offline test, integration test
 
 **Live E2E**:
-Verification Profile로 실제 Coding Platform 페이지를 열어 수행하는 검증. Contract Check와 실제 제출을 포함한 풀사이클이 여기 속한다. 자격증명이 필요하므로 CI에 배선하지 않는다.
+실제 Coding Platform 페이지를 열어 수행하는 검증. Contract Check와 실제 제출을 하는 ego QA, 그리고 ego QA가 대체하는 풀사이클이 여기 속한다. 로그인 세션이 필요하므로 CI에 배선하지 않는다.
 _Avoid_: Real test, production test, smoke test
 
 **Contract Check**:
@@ -77,8 +77,16 @@ _Avoid_: Selector test, health check, monitoring
 _Avoid_: GitHub smoke test, write test
 
 **풀사이클**:
-실제 계정으로 실제 채점 제출을 해서 Accepted 감지부터 Verification Repository의 commit까지 전 구간을 태우는 Live E2E. 제출은 되돌릴 수 없어 릴리스 전에 사람이 실행한다.
+실제 계정으로 실제 채점 제출을 해서 Accepted 감지부터 Verification Repository의 commit까지 전 구간을 태우는 Playwright 기반 Live E2E. 제출은 되돌릴 수 없어 릴리스 전에 사람이 실행한다. ego QA로 대체되며 다음 PR에서 지운다([ADR 0048](docs/adr/0048-ego-qa-for-live-submission-verification.md)).
 _Avoid_: Full e2e, live submit test
+
+**ego QA**:
+ego 브라우저의 전용 profile "solve-sync QA"에서 QA 에이전트가 실제 제출 검증(검증 공통 계약의 단계들)을 수행하는 Live E2E. 브라우저 조작은 에이전트가, 사전 확인과 사후 판정은 스크립트가 맡는다. Verification Profile이 아니라 ego의 profile을 쓴다. 실제 제출은 사용자가 플랫폼 하나 단위로 승인한 뒤에만 하며 플랫폼 사이는 순차로 실행한다.
+_Avoid_: 에이전트 e2e, 브라우저 QA
+
+**Run branch**:
+검증 실행마다 하네스가 Verification Repository에 만드는 `e2e/run-{생성 시각 ms}-{uuid}` branch. 실행이 끝나면 지운다. 제품이 만드는 branch가 아니라 하네스가 만들므로 자동 생성 금지 규칙과 무관하다. ego QA에서는 확장의 Sync Branch로 설정된다.
+_Avoid_: Test branch, temp branch
 
 **Platform E2E Driver**:
 검증 하네스 쪽의 플랫폼별 구현체. fixture, 기준 문제 URL, Contract Check 단언, 제출 조작을 제공한다. 제품 번들에 포함되지 않으며 제출 버튼처럼 제품이 쓰지 않는 selector는 여기에만 존재한다.

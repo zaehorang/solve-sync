@@ -13,8 +13,25 @@ import type { SyncBranch, SyncRepository } from "../../src/shared/types";
 
 const API_ROOT = "https://api.github.com";
 
-/** 하네스가 만드는 branch의 접두사. 이 접두사가 아니면 지우지 않는다. */
-const RUN_BRANCH_PREFIX = "e2e/";
+/** 하네스가 만드는 run branch의 이름 형식: `e2e/run-{생성 시각 ms}-{uuid}`.
+ *
+ * 접두사 `e2e/`만 보면 사람이 만든 `e2e/...` branch도 지운다. 형식 전체가 맞아야 이 도구가
+ * 만든 것으로 본다. 생성 시각을 이름에 넣는 이유는 나이를 끝 commit 시각이 아니라 생성
+ * 시각으로 재기 위해서다 — commit이 없는 새 branch는 default branch 끝의 오래된 시각을
+ * 물려받아 방금 만든 것이 오래된 것으로 보인다. */
+const RUN_BRANCH_PATTERN = /^e2e\/run-(\d{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/** 이 도구가 만든 run branch인가. */
+export function isRunBranchName(name: string): boolean {
+  return RUN_BRANCH_PATTERN.test(name);
+}
+
+/** run branch 이름에서 생성 시각(epoch ms). 형식이 아니면 `null`. */
+export function runBranchCreatedAt(name: string): number | null {
+  const match = RUN_BRANCH_PATTERN.exec(name);
+
+  return match === null ? null : Number(match[1]);
+}
 
 export interface VerificationRepositoryConfig {
   readonly token: string;
@@ -98,7 +115,8 @@ export async function fetchSyncRepository(
 /** 실행마다 고유 branch를 default branch 끝에서 딴다. */
 export async function createRunBranch(
   config: VerificationRepositoryConfig,
-  repository: SyncRepository
+  repository: SyncRepository,
+  now: () => number = Date.now
 ): Promise<SyncBranch> {
   const head = (await requireOk(
     await callGitHub(
@@ -108,7 +126,7 @@ export async function createRunBranch(
     "default branch ref 조회"
   )) as { object: { sha: string } };
 
-  const name = `${RUN_BRANCH_PREFIX}${randomUUID()}`;
+  const name = `e2e/run-${now()}-${randomUUID()}`;
 
   await requireOk(
     await callGitHub(config, `/repos/${config.owner}/${config.name}/git/refs`, {
@@ -121,15 +139,15 @@ export async function createRunBranch(
   return { name, sha: head.object.sha, protected: false };
 }
 
-/** 하네스가 만든 branch만 지운다.
+/** 하네스가 만든 run branch만 지운다.
  *
- * 접두사 검사는 형식이 아니라 안전장치다. 여기에 default branch 이름이
- * 흘러 들어오는 경로가 생기면 저장소가 통째로 날아간다. */
+ * 이름 형식 검사는 형식이 아니라 안전장치다. 여기에 default branch 이름이나 사람이 만든
+ * branch 이름이 흘러 들어오는 경로가 생기면 저장소가 통째로 날아간다. */
 export async function deleteRunBranch(
   config: VerificationRepositoryConfig,
   branchName: string
 ): Promise<void> {
-  if (!branchName.startsWith(RUN_BRANCH_PREFIX)) {
+  if (!isRunBranchName(branchName)) {
     throw new Error(
       `하네스가 만들지 않은 branch는 지우지 않는다: ${branchName}`
     );
@@ -141,8 +159,9 @@ export async function deleteRunBranch(
     { method: "DELETE" }
   );
 
-  // 이미 없으면 그것으로 목적은 달성됐다.
-  if (!response.ok && response.status !== 404 && response.status !== 422) {
+  // 이미 없으면(404) 그것으로 목적은 달성됐다. 422 같은 나머지 실패는 branch가 남아 있다는
+  // 뜻이므로 성공으로 읽지 않는다.
+  if (!response.ok && response.status !== 404) {
     throw new Error(`실행 branch 삭제 실패: HTTP ${response.status}`);
   }
 }
@@ -206,40 +225,91 @@ export async function fetchCommit(
   };
 }
 
-/** 실행이 강제로 끊겨 남은 branch를 치운다.
+export interface BranchCommit {
+  readonly sha: string;
+  readonly message: string;
+}
+
+/** `baseSha` 위에 쌓인 commit을 오래된 것부터 돌려준다. 읽기 전용.
+ *
+ * ego QA의 사후 판정이 "제출이 commit을 몇 개 만들었나"를 센다. branch 이름은 쿼리
+ * 인자로 넘긴다 — `e2e/run-...`의 `/`가 경로에 들어가면 해석이 갈린다. `baseSha`를
+ * 100개 안에 찾지 못하면 던진다. 일부만 세고 통과시키지 않는다. */
+export async function listCommitsSince(
+  config: VerificationRepositoryConfig,
+  branchName: string,
+  baseSha: string
+): Promise<BranchCommit[]> {
+  const body = (await requireOk(
+    await callGitHub(
+      config,
+      `/repos/${config.owner}/${config.name}/commits?sha=${encodeURIComponent(branchName)}&per_page=100`
+    ),
+    "branch commit 목록 조회"
+  )) as { sha: string; commit: { message: string } }[];
+
+  const base = body.findIndex((commit) => commit.sha === baseSha);
+
+  if (base === -1) {
+    throw new Error(`branch에서 base commit을 찾지 못했다: ${baseSha.slice(0, 7)}`);
+  }
+
+  return body
+    .slice(0, base)
+    .reverse()
+    .map((commit) => ({ sha: commit.sha, message: commit.commit.message }));
+}
+
+/** 실행이 강제로 끊겨 남은 run branch를 치운다.
  *
  * 정리는 `finally`에 있지만 test timeout이나 프로세스 강제 종료는 그것을
  * 건너뛴다(2026-08-26 실측: 그렇게 4개가 남아 있었다). 그래서 시작할 때 한 번
  * 쓸어낸다.
  *
- * **나이 제한을 둔다.** 지금 도는 다른 실행의 branch를 지우면 그 실행이
- * 조용히 깨진다. 로컬과 CI가 같은 저장소를 쓰므로 실제로 겹칠 수 있다. */
+ * **이 도구가 만든 이름 형식의 branch만, 이름에 든 생성 시각과 끝 commit 시각이 모두
+ * `olderThanMs`보다 오래된 것만 지운다.** 지금 도는 다른 실행의 branch를 지우면 그 실행이
+ * 조용히 깨진다. 로컬과 CI가 같은 저장소를 쓰므로 실제로 겹칠 수 있다. commit이 없는 새
+ * branch의 끝 commit 시각은 default branch의 것이라 오래돼 보이므로 생성 시각이 먼저 막고,
+ * 오래전에 만든 branch라도 최근 commit이 있으면 쓰이는 중이라 남긴다. 이전 형식
+ * (`e2e/{uuid}`)과 사람이 만든 branch는 건드리지 않는다. 삭제가 실패하면 던진다. */
 export async function sweepStaleRunBranches(
   config: VerificationRepositoryConfig,
-  olderThanMs = 2 * 60 * 60 * 1000
+  olderThanMs = 2 * 60 * 60 * 1000,
+  now: () => number = Date.now
 ): Promise<string[]> {
   const branches = (await requireOk(
     await callGitHub(config, `/repos/${config.owner}/${config.name}/branches?per_page=100`),
     "branch 목록 조회"
   )) as { name: string; commit: { sha: string } }[];
 
+  const deadline = now() - olderThanMs;
   const swept: string[] = [];
-  const deadline = Date.now() - olderThanMs;
 
   for (const branch of branches) {
-    if (!branch.name.startsWith(RUN_BRANCH_PREFIX)) {
+    const createdAt = runBranchCreatedAt(branch.name);
+
+    if (createdAt === null || createdAt > deadline) {
       continue;
     }
 
-    const commit = (await requireOk(
-      await callGitHub(
-        config,
-        `/repos/${config.owner}/${config.name}/commits/${branch.commit.sha}`
-      ),
-      "commit 시각 조회"
+    const tip = (await requireOk(
+      await callGitHub(config, `/repos/${config.owner}/${config.name}/commits/${branch.commit.sha}`),
+      "branch 끝 commit 조회"
     )) as { commit: { committer: { date: string } } };
 
-    if (Date.parse(commit.commit.committer.date) > deadline) {
+    if (Date.parse(tip.commit.committer.date) > deadline) {
+      continue;
+    }
+
+    // 목록을 읽은 뒤 commit이 올라왔을 수 있다. 삭제 직전에 현재 tip을 다시 읽어 목록 때와
+    // 다르면 쓰이는 중이므로 건너뛴다. 나이도 방금 읽은 것이 아니라 목록 때의 tip으로 쟀으니,
+    // tip이 같을 때만 그 판정이 유효하다.
+    const current = (await requireOk(
+      await callGitHub(config, `/repos/${config.owner}/${config.name}/branches/${encodeURIComponent(branch.name)}`),
+      "branch 현재 tip 조회"
+    )) as { commit: { sha: string } };
+
+    if (current.commit.sha !== branch.commit.sha) {
       continue;
     }
 
