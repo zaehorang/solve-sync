@@ -77,6 +77,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 |---|---|---|
 | 코드 폴더(`src/`, `e2e/`, `scripts/`) 안에 markdown(`.md`·`.markdown`, 대소문자 무관)을 두지 않는다. 대신 폴더 설명은 `docs/modules/<폴더>.md`에, 그 밖의 문서는 `docs/README.md`의 자리에 둔다. 예외는 `e2e/README.md` 하나다 | `scripts/verify_repo_rules.mjs` · `npm test` | `1c8a7cf`(#119) tree의 `src/*/AGENTS.md`·`e2e/AGENTS.md` 6건에서 실패. 테스트: 대문자 확장자·`.markdown`, 규칙 밖의 읽을 수 없는 폴더 |
 | `src/shared`·`src/background`의 로직 파일에 테스트 없이 두지 않는다. 대신 같은 디렉터리에 `<모듈>.test.ts`를 둔다 | `scripts/verify_repo_rules.mjs` · `npm test` | `9ef8d90`(#28) tree의 `languageRegistry.ts`·`githubAppConfig.ts`에서 실패(#30이 메웠다). 테스트: sibling 없는 로직 파일 |
+| 코드 폴더(`src/` 바로 아래 폴더, `e2e`)를 module 문서 없이 두지 않는다. 대신 `docs/modules/<폴더>.md`와 `docs/modules/README.md` 표의 행을 같은 PR에서 더한다 | `scripts/verify_repo_rules.mjs` · `npm test` | 재현: #71(`c365716`)이 `e2e/`를 module 문서 없이 더한 상태(HEAD에서 `e2e.md`와 표 행 제거)에서 실패. 테스트: 표 칸 공백 차이 |
 
 ## Commands
 저장소 루트에서 실행한다. CI가 같은 명령을 돌린다. Node 하한은 `package.json`의 `engines`가 정하고 `ci.yml`의 `node-version`이 그 하한으로 고정되어 있으므로, 하한을 올릴 때는 두 곳을 함께 바꾼다.

@@ -78,9 +78,57 @@ function logicWithoutSiblingTest({ files, fileSet }) {
     );
 }
 
+// --- 코드 폴더마다 docs/modules/ 문서와 표의 행 --------------------------------
+
+// markdown 표 행을 칸 목록으로 나눈다. 칸 앞뒤 공백은 무시한다. fenced code block
+// (``` 또는 ~~~) 안의 줄은 표가 아니라 예시라서 건너뛴다. `\|`는 칸 구분자가 아니라
+// 칸 안의 글자 `|`다.
+function tableRows(text) {
+  const rows = [];
+  let fence = null;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    // CommonMark: fence는 0~3칸만 들여쓴다. 4칸 이상 들여쓴 ```는 fence가 아니다.
+    const fenceable = raw.length - raw.trimStart().length <= 3;
+    if (fence) {
+      // 닫는 fence는 여는 것과 같은 글자로, 같거나 더 길게, info string 없이 쓴다.
+      if (fenceable && line.startsWith(fence) && /^[`~]+$/.test(line)) fence = null;
+      continue;
+    }
+    const opening = fenceable && line.match(/^(`{3,}|~{3,})/);
+    if (opening) {
+      fence = opening[1];
+      continue;
+    }
+    if (!line.startsWith("|")) continue;
+    const inner = line.replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
+    rows.push(inner.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, "|")));
+  }
+  return rows;
+}
+
+function codeFoldersWithoutModuleDoc({ files, fileSet, read }) {
+  // docs/modules/README.md 표와 같은 범위: src/ 바로 아래 폴더와 e2e.
+  const srcFolders = new Set(files.filter((file) => /^src\/[^/]+\//.test(file)).map((file) => file.split("/")[1]));
+  const entries = [...srcFolders].map((name) => [`src/${name}`, name]);
+  if (files.some((file) => file.startsWith("e2e/"))) entries.push(["e2e", "e2e"]);
+  const rows = fileSet.has("docs/modules/README.md") ? tableRows(read("docs/modules/README.md")) : [];
+  const problems = [];
+  for (const [folder, name] of entries) {
+    if (!fileSet.has(`docs/modules/${name}.md`)) {
+      problems.push(`${folder}: docs/modules/${name}.md가 없다. 다른 module 문서와 같은 Owns, Common changes, Non-obvious, Dependencies 절로 만든다.`);
+    }
+    if (!rows.some(([path, doc = ""]) => path === `\`${folder}\`` && doc.endsWith(`](${name}.md)`))) {
+      problems.push(`${folder}: docs/modules/README.md 표에 행을 더한다: | \`${folder}\` | [${name}.md](${name}.md) | <한 줄 설명> |`);
+    }
+  }
+  return problems;
+}
+
 const CHECKS = [
   ["코드 폴더 안의 markdown", markdownInCodeFolders],
-  ["sibling test", logicWithoutSiblingTest]
+  ["sibling test", logicWithoutSiblingTest],
+  ["module 문서", codeFoldersWithoutModuleDoc]
 ];
 
 export function findViolations(root) {
@@ -88,7 +136,9 @@ export function findViolations(root) {
   const files = SCANNED_DIRS.filter((dir) => isRealDirectory(join(root, dir))).flatMap((dir) => walk(root, dir, broken));
   const context = {
     files,
-    fileSet: new Set(files.filter((file) => !broken.has(file)))
+    fileSet: new Set(files.filter((file) => !broken.has(file))),
+    // CRLF로 저장한 파일도 같은 결과가 나오게 줄 끝을 LF로 바꿔 읽는다.
+    read: (file) => readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n")
   };
   return CHECKS.flatMap(([name, check]) => check(context).map((message) => `[${name}] ${message}`));
 }

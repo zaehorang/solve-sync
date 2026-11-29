@@ -79,3 +79,50 @@ describe("sibling test", () => {
     expect(violations(root, "sibling test")).toEqual([expect.stringContaining("src/shared/a.ts")]);
   });
 });
+
+describe("module 문서", () => {
+  const rule = "module 문서";
+  const index = (rows) => ["| 폴더 | 문서 | 설명 |", "|---|---|---|", ...rows].join("\n");
+
+  it("문서 파일과 표 행이 없으면 둘 다 잡는다", () => {
+    expect(violations(repo({ "src/a/x.ts": "", "docs/modules/README.md": index([]) }), rule)).toHaveLength(2);
+  });
+
+  it("표 칸 앞뒤 공백이 달라도 행을 찾는다", () => {
+    const root = repo({
+      "src/a/x.ts": "",
+      "e2e/x.spec.ts": "",
+      "docs/modules/a.md": "",
+      "docs/modules/e2e.md": "",
+      "docs/modules/README.md": index(["|`src/a`|[a.md](a.md)|설명|", "|  `e2e`  |  [e2e.md](e2e.md)  | 설명 |"])
+    });
+    expect(violations(root, rule)).toEqual([]);
+  });
+
+  it("module 문서가 끊어진 symlink면 없다고 본다", () => {
+    const root = repo({ "src/a/x.ts": "", "docs/modules/README.md": index(["| `src/a` | [a.md](a.md) | 설명 |"]) });
+    symlinkSync("missing.md", join(root, "docs/modules/a.md"));
+    expect(violations(root, rule)).toEqual([expect.stringContaining("docs/modules/a.md가 없다")]);
+  });
+
+  it("fenced code block 안의 표 줄은 행으로 치지 않는다", () => {
+    const readme = ["예시:", "", "```markdown", "| `src/a` | [a.md](a.md) | 설명 |", "```", "", index([])].join("\n");
+    const root = repo({ "src/a/x.ts": "", "docs/modules/a.md": "", "docs/modules/README.md": readme });
+    expect(violations(root, rule)).toEqual([expect.stringContaining("표에 행을 더한다")]);
+  });
+
+  it("4칸 이상 들여쓴 ```는 fence로 치지 않는다", () => {
+    const readme = ["    ```", index(["| `src/a` | [a.md](a.md) | 설명 |"])].join("\n");
+    const root = repo({ "src/a/x.ts": "", "docs/modules/a.md": "", "docs/modules/README.md": readme });
+    expect(violations(root, rule)).toEqual([]);
+  });
+
+  it("칸 안의 \\|는 칸 구분자로 쓰지 않는다", () => {
+    const root = repo({
+      "src/a/x.ts": "",
+      "docs/modules/a.md": "",
+      "docs/modules/README.md": index(["| `src/a` | [a \\| b](a.md) | 설명 |"])
+    });
+    expect(violations(root, rule)).toEqual([]);
+  });
+});
