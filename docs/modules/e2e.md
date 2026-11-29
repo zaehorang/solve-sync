@@ -35,6 +35,8 @@ npm run build && npm run e2e
 - 주의: **solution code는 editor DOM, 제출 결과 panel, hydration `<script>` 세 경로로 샌다.** 어느 것도 `<textarea>` 비우기로는 잡히지 않는다. 새 플랫폼을 추가하면 셋을 다시 확인한다. 저장 직전 검사는 마지막 문이지 첫 문이 아니다.
 
 - 주의: `e2e/ego/`의 CLI는 `node --import ./e2e/ego/register.mjs <파일>.ts`로 돈다. Node의 type stripping이 확장자 없는 상대 import를 풀지 못해 [`register.mjs`](../../e2e/ego/register.mjs)가 확장자를 붙인다. enum, namespace, parameter property처럼 type stripping이 지우지 못하는 문법을 이 폴더와 import하는 `src/shared` 파일에 쓰면 실행 때 깨진다(typecheck는 통과한다).
+- 주의: run branch 이름(`e2e/run-{생성 시각 ms}-{uuid}`)이 sweep와 삭제의 범위다. `createRunBranch`·`sweepStaleRunBranches`·`deleteRunBranch`는 이 형식만 다루고 나이를 이름의 시각으로 잰다. Playwright 쪽 호출자도 같은 함수를 쓰므로 형식을 바꾸면 둘을 함께 본다. 사람이 만든 `e2e/...` branch를 지우지 않는 것이 이 형식의 목적이다.
+- 주의: ego QA의 대상 저장소는 default branch 루트의 표식 파일(`.solve-sync-verification.json`)로 확인한다. 저장소 이름을 코드에 고정하지 않고 저장소가 스스로 말하게 한다.
 - 주의: ego QA 스크립트는 code 원문, 문제 본문, token을 출력하지 않는다. 판정 실패 메시지에도 줄 수와 commit message(문제 제목·언어·revision)만 담는다. 출력을 늘릴 때 이 경계를 지킨다.
 
 ## Dependencies

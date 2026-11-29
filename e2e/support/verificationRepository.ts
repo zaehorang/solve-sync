@@ -232,7 +232,7 @@ export interface BranchCommit {
 /** `baseSha` 위에 쌓인 commit을 오래된 것부터 돌려준다. 읽기 전용.
  *
  * ego QA의 사후 판정이 "제출이 commit을 몇 개 만들었나"를 센다. branch 이름은 쿼리
- * 인자로 넘긴다 — `e2e/{uuid}`의 `/`가 경로에 들어가면 해석이 갈린다. `baseSha`를
+ * 인자로 넘긴다 — `e2e/run-...`의 `/`가 경로에 들어가면 해석이 갈린다. `baseSha`를
  * 100개 안에 찾지 못하면 던진다. 일부만 세고 통과시키지 않는다. */
 export async function listCommitsSince(
   config: VerificationRepositoryConfig,

@@ -5,10 +5,11 @@
 결정: [검증 공통 계약](../platforms/README.md#검증-공통-계약)의 D 계층(실제 제출로 Accepted가 실제 commit이 되는지 보는 검증)을 Playwright 풀사이클(`e2e/full-cycle.spec.ts`)에서 ego 브라우저 QA로 옮긴다. 브라우저 조작은 QA 에이전트([`/ego-qa`](../../.claude/skills/ego-qa/SKILL.md))가 하고, 사전 확인·사후 판정은 스크립트가 한다(`npm run ego:build`, `ego:preflight`, `ego:judge`).
 
 - **환경.** ego-browser 0.6.3.17(Chromium 156)의 전용 profile "solve-sync QA"(`Profile 2`)에 `~/.solve-sync-ego/dist`를 unpacked로 설치한다. 확장 ID는 설치 경로에서 정해지므로 코드에 고정하지 않고 설치 경로로 찾는다. 검증할 빌드는 `ego:build`가 그 경로에 복사하고, 빌드 ID(`BUILD_ID`: commit sha, dirty 여부, dist 해시)를 같이 둔다. `BUILD_ID`는 저장소 `dist/`와 배포 ZIP에는 넣지 않는다. 확장은 자기 빌드를 `chrome.runtime`으로 읽을 수 없어 이 파일을 확장 page에서 `fetch`로 읽는다.
-- **실행 단위는 플랫폼 하나이고 플랫폼 사이는 순차다.** 확장이 하나라 background, storage, Sync Branch를 모든 플랫폼이 공유한다. 병렬로 돌리면 commit과 Sync History 판정이 섞인다. 실행마다 run branch(`e2e/{uuid}`)와 nonce를 따로 만든다.
-- **판정은 스크립트가 한다.** run branch의 commit 수, commit message의 revision, 변경 경로, nonce, 최신 파일 줄 수, Solution Catalog revision을 단계별 기댓값 표와 대조한다. 에이전트는 결과를 옮겨 적는다. 사전 확인이 실패하면 제출하지 않는다.
+- **실행 단위는 플랫폼 하나이고 플랫폼 사이는 순차다.** 확장이 하나라 background, storage, Sync Branch를 모든 플랫폼이 공유한다. 병렬로 돌리면 commit과 Sync History 판정이 섞인다. 실행마다 run branch(`e2e/run-{생성 시각 ms}-{uuid}`)와 nonce를 따로 만든다.
+- **판정은 스크립트가 한다.** run branch의 commit 수, commit message의 revision, 변경 경로(제품의 README·Catalog 함수로 계산한 기대), nonce, 최신 파일의 줄 수와 내용 hash, Solution Catalog revision을 단계별 기댓값 표와 대조한다. 에이전트는 결과를 옮겨 적는다. 사전 확인이 실패하면 제출하지 않는다.
 - **Auto Sync는 확장 설정이 이번 run을 가리키는 것을 되읽어 확인한 뒤에 켜고, 판정 뒤에 끈다.** 확인 전에 켜면 틀린 대상에 제출 결과가 써진다.
-- **실제 제출은 사용자가 실행 단위를 승인한 뒤에만 한다.** 승인 내용은 플랫폼, 문제, 채점 제출 상한(실행당 6회), SWEA의 현재 제출횟수, run branch다. 서브에이전트는 사용자에게 물을 수 없으므로 메인 세션이 승인을 받아 위임하고, 위임에 없는 제출은 하지 않는다. 판정이 실패해도 다시 제출해 고치지 않는다.
+- **실제 제출은 사용자가 실행 단위를 승인한 뒤에만 한다.** 승인 내용은 플랫폼, 문제, 채점 제출 상한(실행당 6회), SWEA의 현재 제출횟수다. run branch는 승인 항목이 아니다 — 승인 뒤에 사전 확인이 만들고 보고에서 알린다. 서브에이전트는 사용자에게 물을 수 없으므로 메인 세션이 승인을 받아 위임하고, 위임에 없는 제출은 하지 않는다. 판정이 실패해도 다시 제출해 고치지 않는다.
+- **Verification Repository는 저장소 쪽 표식 파일로 확인한다.** 환경 변수와 GitHub 응답의 저장소 이름이 같다는 것만으로는 부족하다 — 환경 변수가 실사용 Sync Repository를 가리켜도 둘은 같다. default branch 루트의 `.solve-sync-verification.json`이 그 저장소를 가리켜야 제출 앞의 모든 확인이 통과한다.
 - **로그인, CAPTCHA, 2FA는 사람이 한다.** `handOff()`로 넘기고 멈춘다.
 - **ego를 쓸 수 없으면 사람이 [수동 검증](../MANUAL_VALIDATION.md)으로 검증 공통 계약을 직접 수행한다.** 판정 스크립트(`ego:judge`)는 브라우저와 무관하므로 사람이 한 실행도 같은 기댓값 표로 판정할 수 있다.
 

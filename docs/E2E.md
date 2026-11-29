@@ -127,10 +127,10 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 | 명령 | 하는 일 |
 |---|---|
 | `npm run -s ego:build` | build → `~/.solve-sync-ego/dist`로 mirror → `BUILD_ID` 기록 |
-| `npm run -s ego:preflight -- --platform <p> --loaded-build-id "<확장이 읽은 값>"` | Verification Repository와 로드된 빌드 확인 → run branch·nonce·상태 파일 생성. 실패하면 "제출하지 않는다" |
-| `npm run -s ego:preflight -- --confirm --run <id> --repository <o/n> --branch <b> --auto-sync <bool>` | 확장 설정을 되읽은 값이 이번 run과 같은지 확인 |
-| `npm run -s ego:judge -- --run <id> --stage <단계> --problem <id> --lines <n>` | run branch의 실제 상태를 단계별 기댓값과 대조 |
-| `npm run -s ego:judge -- --run <id> --cleanup` | run branch 삭제 |
+| `npm run -s ego:preflight -- --platform <p> --loaded-build-id "<확장이 읽은 값>"` | Verification Repository(표식 파일 포함)와 로드된 빌드 확인 → run branch·nonce·상태 파일 생성. 실패하면 "제출하지 않는다" |
+| `npm run -s ego:preflight -- --confirm --run <id> --repository <o/n> --branch <b> --github-connected <bool> --auto-sync <bool> [--require-auto-sync]` | 확장이 되읽어 준 실제 설정이 **지금 저장소의 표식**과 이번 run branch에 맞는지 확인. 제출 직전에는 `--require-auto-sync` |
+| `npm run -s ego:judge -- --run <id> --stage <단계> --problem <id> --lines <n> --code-hash <h>` | run branch의 실제 상태를 단계별 기댓값과 대조 |
+| `npm run -s ego:judge -- --run <id> --cleanup` | run branch 삭제. 상태 파일의 저장소가 지금 설정과 다르면 멈춘다 |
 
 출력은 stdout의 JSON 한 줄(기계용)과 stderr의 요약(사람용)이다. code·문제 본문·token은 출력하지 않고 줄 수와 길이만 남긴다. 실행 상태는 `.local/ego-qa/<runId>.json`(추적하지 않는다)에 적힌다. 소스는 [`e2e/ego/`](../e2e/ego/)이고 Node가 `.ts`를 바로 돌린다([`register.mjs`](../e2e/ego/register.mjs)).
 
@@ -148,18 +148,35 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 | `accepted-cpp` | 2, 6 | 4 | C++ `#1` |
 | `accepted-moved` | 8 | 5 | 이동한 문제의 Python 3 `#1` |
 
-모든 commit에서 확인하는 것: message가 `buildGitHubCommitMessage`의 결과와 같다(revision 번호 포함), Solution File·Solution README·Solution Catalog를 함께 바꿨다(7), Solution File에 이번 실행의 nonce가 있다(6). 최신 Solution File의 줄 수는 제출한 code와 같아야 한다. LeetCode는 code가 background의 GraphQL 조회에서 와서 풀사이클도 줄 수를 단언하지 않았으므로 값만 남기고 판정은 깨지 않는다(`~`로 표시).
+모든 commit에서 확인하는 것:
+
+- message가 `buildGitHubCommitMessage`의 결과와 같다(revision 번호 포함).
+- **commit이 바꾼 파일이 기대와 같다(7).** 기대는 제품의 함수(`mergeReadmeManagedBlock`, `renderManagedReadmeTable`)로 계산한다. 첫 Accepted는 Solution File·Solution README·Solution Catalog가 모두 바뀐다. **같은 code의 두 번째 Accepted는 Catalog만 바뀐다** — Solution File과 README 내용이 그대로라 GitHub의 변경 목록에 없다. 세 파일이 항상 함께 바뀐다고 가정하지 않는다.
+- Solution README가 Catalog의 projection과 같다.
+- Solution File에 이번 실행의 nonce가 있다.
+- 최신 Solution File의 내용 hash가 제출 직전 editor를 되읽은 code의 hash와 같다(6). 줄 수도 비교한다. LeetCode는 code가 background의 GraphQL 조회에서 와서 풀사이클도 줄 수를 단언하지 않았으므로 줄 수만 값을 남기고 판정은 깨지 않는다(`~`로 표시). hash는 모든 플랫폼에서 단언한다. 첫 LeetCode 실행에서 정상 제출이 hash로 실패하면 그 원인(정규화 밖의 차이)을 이 절에 적는다.
+
+예상 밖 commit message는 원문이 아니라 형식과 길이·hash로만 출력한다.
 
 ### 승인과 순차
 
-제출은 되돌릴 수 없고 SWEA는 문제당 99회 상한이 있다. 서브에이전트는 사용자에게 물을 수 없으므로 메인 세션이 플랫폼, 문제, 채점 제출 상한(실행당 6회), SWEA의 현재 제출횟수를 보여 주고 승인을 받아 위임한다. 확장이 하나라 background, storage, Sync Branch를 공유하므로 플랫폼 사이는 순차다. 자세한 규칙은 skill에 있다.
+제출은 되돌릴 수 없고 SWEA는 문제당 99회 상한이 있다. 서브에이전트는 사용자에게 물을 수 없으므로 메인 세션이 플랫폼, 문제, 채점 제출 상한(실행당 6회), SWEA의 현재 제출횟수를 보여 주고 승인을 받아 위임한다. 승인 항목은 이 넷이고 run branch는 승인 뒤에 사전 확인이 만든다. 확장이 하나라 background, storage, Sync Branch를 공유하므로 플랫폼 사이는 순차다. 자세한 규칙은 skill에 있다.
 
 ### 전제
 
 - ego-browser 0.6.3.17의 "solve-sync QA" profile에 `~/.solve-sync-ego/dist`가 unpacked로 설치돼 있고(설치는 사람이 한 번 한다), 네 플랫폼에 로그인돼 있고, GitHub App 연결이 돼 있다.
 - 확장의 GitHub App 설치 범위가 Verification Repository를 포함한다. 확장은 자기 App token으로 commit하므로 `.env`의 token과 별개다.
-- 스크립트는 `.env`의 `E2E_GITHUB_REPOSITORY`·`E2E_GITHUB_TOKEN`을 쓴다. 실행마다 `e2e/{uuid}` branch를 만들고 끝나면 지운다.
-- 끊긴 실행이 남긴 branch는 다음 사전 확인이 쓸어낸다. 나이 기준이 branch 끝 commit의 시각이므로, 실행을 오래 중단했다가 같은 branch로 이어가지 않는다.
+- 스크립트는 `.env`의 `E2E_GITHUB_REPOSITORY`·`E2E_GITHUB_TOKEN`을 쓴다.
+- **Verification Repository는 저장소 쪽 표식으로 확인한다.** `.env`의 이름과 GitHub이 돌려준 이름이 같다는 것만으로는 실사용 Sync Repository와 구분되지 않는다. default branch 루트에 표식 파일 `.solve-sync-verification.json`이 있고 그 안의 `repository`가 이 저장소 이름과 같을 때만 통과한다. 표식이 없으면 사전 확인과 `--confirm`이 non-zero로 멈춘다. 이 저장소 이름은 코드에 고정하지 않는다([ADR 0020](adr/0020-user-selected-sync-repository-and-branch.md)). 표식은 Verification Repository에 한 번 만든다.
+
+  ```bash
+  gh api -X PUT repos/OWNER/NAME/contents/.solve-sync-verification.json \
+    -f message='chore: mark as solve-sync Verification Repository' -f branch=main \
+    -f content="$(printf '%s\n' '{"purpose":"solve-sync-verification-repository","version":1,"repository":"OWNER/NAME"}' | base64)"
+  ```
+
+  형식은 [`verificationMarker.ts`](../e2e/ego/verificationMarker.ts)가 정한다.
+- run branch 이름은 `e2e/run-{생성 시각 ms}-{uuid}`다. 끊긴 실행이 남긴 branch는 다음 사전 확인이 쓸어내는데, **이 형식의 branch만, 이름의 생성 시각이 2시간 넘은 것만** 지운다. 사람이 만든 `e2e/...` branch와 이전 형식(`e2e/{uuid}`)은 건드리지 않는다. 이전 형식이 남아 있으면 사람이 지운다. Playwright의 GitHub write 계층과 풀사이클도 같은 함수를 쓴다.
 
 ## 풀사이클
 
@@ -230,7 +247,7 @@ E2E_GITHUB_TOKEN=...
 - 환경 변수가 없으면 **spec이 스스로 건너뛴다.** fork PR에는 secret이 없어 자동으로 그렇게 되고, Sealed 계층만 남아 그대로 통과한다.
 - 대상은 전용 **Verification Repository**다. 기본값을 두지 않아 설정 실수로 실사용 Sync Repository를 쓸 경로 자체가 없다.
 - token은 그 저장소 한 곳에만 쓰기 권한을 가진 fine-grained token이다.
-- 실행마다 `e2e/{uuid}` branch를 하네스가 만들고 끝나면 지운다. 동시 PR이 서로를 밟지 않는다. **제품이 만드는 branch가 아니므로 자동 생성 금지 규칙은 그대로다.**
+- 실행마다 `e2e/run-{생성 시각 ms}-{uuid}` branch를 하네스가 만들고 끝나면 지운다. 동시 PR이 서로를 밟지 않는다. **제품이 만드는 branch가 아니므로 자동 생성 금지 규칙은 그대로다.**
 
 ### 두 가지 전제에 기대고 있다
 
@@ -246,7 +263,7 @@ auth session은 `chrome.storage.local`에 직접 심는다. `BackgroundRuntimeOp
 
 드라이버 계약은 [`drivers/types.ts`](../e2e/drivers/types.ts)에 있고, 세 플랫폼의 정답·오답 fixture 여섯 개가 `e2e/fixtures/`에 있다. 각 fixture가 담은 판정과 재생할 때 주의할 점은 해당 플랫폼 문서를 따른다.
 
-**네 계층이 모두 세 플랫폼에서 통과한다**(2026-08-26, 2026-10-04 재확인). CI가 도는 것은 Sealed와 GitHub write 둘이고, Contract Check와 풀사이클은 로그인 세션과 headed 브라우저가 필요해 사람이 돌린다.
+**네 계층이 모두 세 플랫폼에서 통과한다**(2026-08-26, 2026-10-04 재확인. 이 기록의 D는 Playwright 풀사이클이고 ego QA의 실행 기록이 아니다. ego QA는 아직 실제 제출로 실행한 적이 없다). CI가 도는 것은 Sealed와 GitHub write 둘이고, Contract Check와 풀사이클은 로그인 세션과 headed 브라우저가 필요해 사람이 돌린다.
 
 ## Verification Profile은 실제 Chrome으로 띄운다
 

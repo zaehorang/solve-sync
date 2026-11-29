@@ -85,7 +85,7 @@ ego 브라우저의 전용 profile "solve-sync QA"에서 QA 에이전트가 실�
 _Avoid_: 에이전트 e2e, 브라우저 QA
 
 **Run branch**:
-검증 실행마다 하네스가 Verification Repository에 만드는 `e2e/{uuid}` branch. 실행이 끝나면 지운다. 제품이 만드는 branch가 아니라 하네스가 만들므로 자동 생성 금지 규칙과 무관하다. ego QA에서는 확장의 Sync Branch로 설정된다.
+검증 실행마다 하네스가 Verification Repository에 만드는 `e2e/run-{생성 시각 ms}-{uuid}` branch. 실행이 끝나면 지운다. 제품이 만드는 branch가 아니라 하네스가 만들므로 자동 생성 금지 규칙과 무관하다. ego QA에서는 확장의 Sync Branch로 설정된다.
 _Avoid_: Test branch, temp branch
 
 **Platform E2E Driver**:
