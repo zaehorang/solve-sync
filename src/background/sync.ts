@@ -25,6 +25,7 @@ import type {
   SyncStatus
 } from "../shared/types";
 import type { SyncHistoryState } from "../shared/storageSchema";
+import { CODING_PLATFORMS } from "../shared/types";
 import type {
   AcceptedDetectedPayload,
   BackgroundToContentPopupMessage,
@@ -657,7 +658,7 @@ export function createSyncOrchestrator(
     const buildFiles = async () =>
       buildRepositoryCleanupFiles(
         (path) => readRepositoryFile(github, syncRepository, syncBranch, path),
-        ["leetcode", "programmers", "swea"]
+        CODING_PLATFORMS
       );
 
     const files = await buildFiles();
@@ -911,7 +912,7 @@ async function commitRepositoryCleanup(
 
 async function buildRepositoryCleanupFiles(
   readTextFile: (path: string) => Promise<string | null>,
-  codingPlatforms: CodingPlatform[]
+  codingPlatforms: readonly CodingPlatform[]
 ): Promise<Array<{ path: string; content: string }>> {
   const files = await Promise.all(
     codingPlatforms.map(async (codingPlatform) => {

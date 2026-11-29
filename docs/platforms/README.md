@@ -136,24 +136,26 @@ Solution Catalog와 Solution README의 Solved 날짜는 `submission.acceptedAt`�
 
 ## 새 Coding Platform을 추가할 때 갱신할 곳
 
-SWEA를 추가할 때 사용자 대상 문서가 통째로 빠졌다. 목록이 없어서 생긴 일이므로 남긴다.
+SWEA를 추가할 때 사용자 대상 문서가 통째로 빠졌다. 목록이 없어서 생긴 일이므로 남긴다. 시작점은 `CODING_PLATFORMS`에 추가하는 것이다. 빠뜨린 자리는 [`platformRegistration.test.ts`](../../src/shared/platformRegistration.test.ts)와 typecheck가 알려준다.
 
-| 갱신할 곳 | 무엇을 |
-|---|---|
-| `manifest.json` | `host_permissions`, `content_scripts` matches |
-| `src/shared/platformPolicy.ts` | root folder, Solution README/Catalog path, marker, commit prefix |
-| `src/shared/languageRegistry.ts` | 플랫폼 alias와 지원 언어 집합 |
-| `src/background/sync.ts` | `cleanupRepository`의 정리 대상 Coding Platform 목록 |
-| `docs/platforms/{PLATFORM}.md` | 새 플랫폼 문서. 위의 "반드시 있어야 할 것" |
-| `docs/platforms/README.md` | 차이 표에 열 추가 |
-| `docs/PRD.md` | 지원 범위와 성공 기준 |
-| `docs/ARCHITECTURE.md` | content script 주입 대상, 데이터 흐름 |
-| `docs/MANUAL_VALIDATION.md` | 5절 플랫폼 검증 링크, 6절 저장소 파일 정리 |
-| `docs/UI_GUIDE.md` | 번역하지 않는 고유명사 |
-| `README.md` | 첫 문단, 지원 범위, 설치 사전 조건 |
-| `PRIVACY.md` | 수집 데이터와 접속 대상 |
-| `SECURITY.md` | session 값 목록, 지원 경계 |
-| `CONTEXT.md` | 새 도메인 용어가 생겼다면 |
+| 갱신할 곳 | 무엇을 | 누락을 잡는 것 |
+|---|---|---|
+| `src/shared/types.ts` | `CODING_PLATFORMS`에 추가. 타입, 타입 가드, 저장소 정리 대상이 여기서 나온다 | 시작점 |
+| `manifest.json` | `host_permissions`, `content_scripts` matches | 테스트 |
+| `src/shared/platformPolicy.ts` | root folder, Solution README/Catalog path, marker, commit prefix | typecheck |
+| `src/shared/languageRegistry.ts` | 플랫폼 alias와 지원 언어 집합 | typecheck |
+| `docs/platforms/{PLATFORM}.md` | 새 플랫폼 문서. 위의 "반드시 있어야 할 것" | 테스트(파일 존재만) |
+| `docs/platforms/README.md` | 목록 표에 행, 차이 표에 열 추가 | 테스트(이름만) |
+| `docs/PRD.md` | 지원 범위와 성공 기준 | 테스트(이름만) |
+| `docs/ARCHITECTURE.md` | content script 주입 대상, 데이터 흐름 | 테스트(이름만) |
+| `docs/MANUAL_VALIDATION.md` | 5절 플랫폼 검증 링크, 6절 저장소 파일 정리 | 테스트(5절 링크만). 6절은 없음 |
+| `docs/UI_GUIDE.md` | 번역하지 않는 고유명사 | 테스트(이름만) |
+| `README.md` | 첫 문단, 지원 범위, 설치 사전 조건 | 테스트(이름만) |
+| `PRIVACY.md` | 수집 데이터와 접속 대상 | 테스트(이름만) |
+| `SECURITY.md` | session 값 목록, 지원 경계 | 테스트(이름만) |
+| `CONTEXT.md` | 새 도메인 용어가 생겼다면 | 테스트(이름만) |
+
+"이름만"은 문서에 플랫폼 이름이 한 번도 나오지 않는 경우만 잡는다는 뜻이다. 그 문서의 어느 절을 고쳤는지는 확인하지 못한다.
 
 ## 검증 공통 계약
 

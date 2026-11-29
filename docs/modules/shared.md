@@ -12,6 +12,7 @@ Entrypoint: [`index.ts`](../../src/shared/index.ts)가 public barrel이다. Vite
 
 ## Common changes
 - 타입·message·storage 계약 변경 → [`types.ts`](../../src/shared/types.ts), [`messages.ts`](../../src/shared/messages.ts), [`storageSchema.ts`](../../src/shared/storageSchema.ts)를 함께 확인하고 co-located test로 backward compatibility를 검증한다.
+- 새 Coding Platform 추가 → [`types.ts`](../../src/shared/types.ts)의 `CODING_PLATFORMS`에 더한 뒤 [`platformRegistration.test.ts`](../../src/shared/platformRegistration.test.ts)가 알려주는 빠진 자리를 채운다. 목록은 [Coding Platform 연동 계약](../platforms/README.md#새-coding-platform을-추가할-때-갱신할-곳)에 있다.
 - language·path·platform policy 변경 → [`languageRegistry.ts`](../../src/shared/languageRegistry.ts), [`platformPolicy.ts`](../../src/shared/platformPolicy.ts), [`paths.ts`](../../src/shared/paths.ts)를 수정하고 지원 플랫폼별 경로 test를 갱신한다.
 - Solution README/Catalog 변경 → [`readme.ts`](../../src/shared/readme.ts), [`solutionCatalog.ts`](../../src/shared/solutionCatalog.ts), [`githubTree.ts`](../../src/shared/githubTree.ts)를 수정하고 managed marker 밖 내용 보존을 검증한다.
 
