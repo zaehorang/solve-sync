@@ -37,9 +37,8 @@ jobs:
         with:
           python-version: "3.14"
 
-      # hook은 clone마다 사람이 켜는 opt-in이라 한 번도 돌지 않은 커밋이 올라올 수
-      # 있다. 되돌릴 수 없는 둘(secret, 산출물 경로)만 여기서 다시 본다.
-      - name: 하네스 CI gate
+      # secret은 공개 저장소에 한 번 올라가면 회수되지 않는다. 로컬 hook 없이 여기서만 본다.
+      - name: secret gate
         env:
           BASE_REF: ${{ github.base_ref }}
           # push 범위 전체의 시작점. 마지막 커밋만 보면 한 번에 올라간 앞 커밋들을 놓친다.
@@ -47,9 +46,9 @@ jobs:
         run: |
           if [ -n "$BASE_REF" ]; then
             git fetch --no-tags origin "$BASE_REF"
-            python3 workflow/gates/ci_gate.py FETCH_HEAD
+            python3 scripts/secret_gate/ci_gate.py FETCH_HEAD
           else
-            python3 workflow/gates/ci_gate.py "$BEFORE_SHA"
+            python3 scripts/secret_gate/ci_gate.py "$BEFORE_SHA"
           fi
 
       # node 내장 module만 쓰므로 `npm ci` 앞에 둔다. 링크가 깨졌다면 의존성을
@@ -60,8 +59,8 @@ jobs:
       - name: npm 의존성 설치
         run: npm ci
 
-      - name: 하네스 테스트
-        run: python3 -m unittest discover -s workflow/gates/tests -t workflow/gates
+      - name: secret gate 테스트
+        run: python3 -m unittest discover -s scripts/secret_gate/tests -t scripts/secret_gate
 
       - name: TypeScript typecheck
         run: npm run typecheck

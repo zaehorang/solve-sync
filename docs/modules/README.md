@@ -11,6 +11,6 @@
 | `src/popup` | [popup.md](popup.md) | Popup UI |
 | `e2e` | [e2e.md](e2e.md) | Playwright 검증 계층과 Platform E2E Driver |
 
-`workflow/gates/`의 문서는 코드가 아니라 작업 절차에 속하므로 [`workflow/gates.md`](../../workflow/gates.md)에 있다.
+`scripts/secret_gate/`는 CI 전용이라 module 문서를 두지 않는다. 설명은 `ci_gate.py` docstring에 있다.
 
 각 문서의 절은 Owns, Common changes, Non-obvious, Dependencies 네 개다. 전체 흐름은 [ARCHITECTURE](../ARCHITECTURE.md)가, 제품 규칙은 각 `docs/` 정본이 맡고, 이 문서들은 그것을 링크만 한다. 새 최상위 코드 폴더를 만들면 문서와 이 표의 행을 같은 PR에서 추가한다.

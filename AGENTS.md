@@ -8,23 +8,22 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 
 ## 저장소 구조
 
-저장소는 세 묶음으로 나뉜다. 질문이 "어떻게 일하나"면 `workflow/`, "무엇을 만드나"면 `docs/`, "코드가 어디 있나"면 나머지다.
+저장소는 두 묶음으로 나뉜다. 질문이 "무엇을 만드나"면 `docs/`, "코드가 어디 있나"면 나머지다. 작업 절차는 이 파일의 "작업 방식"에 있다.
 
 | 묶음 | 경로 | 담는 것 |
 |---|---|---|
-| 작업 절차 | [`workflow/`](workflow/README.md) | branch·worktree·PR 절차, 언어 규칙, 문서 추가 플로우, 검증 명령, 그리고 그중 되돌리기 비싼 규칙을 강제하는 gate 코드(`workflow/gates/`) |
 | 제품 정본 | [`docs/`](docs/README.md), [`CONTEXT.md`](CONTEXT.md) | PRD, ARCHITECTURE, ADR, 플랫폼 계약, 동작 명세, UI 규칙, 검증 절차, 배포·보안 문서, 코드 폴더별 module 문서(`docs/modules/`), 도메인 용어 |
-| 코드 | `src/`, `e2e/`, `scripts/`, `manifest.json`, `vite.*.ts` | 확장 소스, Playwright 검증, npm script가 부르는 빌드·검증 도구 |
+| 코드 | `src/`, `e2e/`, `scripts/`, `manifest.json`, `vite.*.ts` | 확장 소스, Playwright 검증, 빌드·검증 도구, CI secret gate(`scripts/secret_gate/`) |
 
-도구가 위치를 정하는 것은 그 자리에 둔다. `.claude/`는 Claude Code hook 배선과 skill, `.github/`는 CI와 PR·Issue 템플릿이다. 개인 작업 계획과 메모는 `.local/`에 두며 추적하지 않는다. 코드 폴더 안에는 markdown을 두지 않는다. 배포 ZIP은 `dist/`만 담으므로 문서는 어디에 있어도 사용자에게 가지 않는다.
+도구가 위치를 정하는 것은 그 자리에 둔다. `.claude/`는 Claude Code skill, `.github/`는 CI와 PR·Issue 템플릿이다. 개인 작업 계획과 메모는 `.local/`에 두며 추적하지 않는다. 코드 폴더 안에는 markdown을 두지 않는다. 배포 ZIP은 `dist/`만 담으므로 문서는 어디에 있어도 사용자에게 가지 않는다.
 
 ## 무엇을 먼저 읽나
 
-1. 작업을 시작할 때: 이 파일, [`workflow/git-workflow.md`](workflow/git-workflow.md).
+1. 작업을 시작할 때: 이 파일.
 2. 코드 폴더를 고치기 전에: [`docs/modules/`](docs/modules/README.md)에서 그 폴더의 문서. `src/background`면 `docs/modules/background.md`다.
-3. 제품 동작을 바꾸기 전에: 아래 Source of Truth에서 해당 정본. 변경 종류별 확인 목록은 [`workflow/commands.md`](workflow/commands.md)에 있다.
-4. 문서나 ADR, 용어를 추가할 때: [`workflow/authoring.md`](workflow/authoring.md).
-5. gate에 막혔을 때: 차단 사유를 읽고 고친다. 규칙이 궁금하면 [`workflow/gates.md`](workflow/gates.md).
+3. 제품 동작을 바꾸기 전에: 아래 Source of Truth에서 해당 정본.
+4. 문서를 추가할 때: [`docs/README.md`](docs/README.md)에서 종류별 자리를 찾고, 그 폴더 README의 형식을 따른다. ADR은 [`docs/adr/README.md`](docs/adr/README.md), 용어는 `CONTEXT.md`의 기존 항목 형식이다.
+5. CI secret gate에 막혔을 때: commit을 되돌리는 것으로는 부족하다. 값을 회수(token 폐기)하고 history에서 지운다. 규칙은 `scripts/secret_gate/policy.py`에 있다.
 
 ## Source of Truth
 - 제품 범위, 사용자 흐름, 성공 기준은 `docs/PRD.md`를 따른다.
@@ -43,22 +42,20 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 - 이 파일과 `docs/`가 충돌하면 먼저 관련 `docs/`를 확인하고, 실제 정책 변경이 필요하면 해당 문서를 source of truth로 수정한다.
 
 ## 작업 방식
-세부는 [`workflow/`](workflow/README.md)에 있다. 여기는 매 작업에서 걸리는 것만 둔다.
-
-- `main`에서 직접 작업하지 않는다. `{type}/{slug}` branch를 `{root}-wt/{slug}` worktree에 만들어 작업하고 PR로 전달한다. 주 디렉터리의 branch를 갈아타지 않는다.
+- `main`에 직접 commit하지 않는다. `{type}/{slug}` branch에서 작업하고 PR로 전달한다. type은 conventional commit type과 같다(`feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`). PR 본문은 `.github/PULL_REQUEST_TEMPLATE.md`를 따른다.
+- worktree는 필수가 아니다. 여러 agent가 병렬로 작업할 때는 같은 디렉터리의 branch를 갈아타면 서로의 작업이 깨지므로 worktree를 나눈다. e2e를 돌릴 worktree에는 `.env`를 복사한다. 주 디렉터리에서 `gh pr merge --delete-branch`를 돌리면 worktree와 그 안의 `.env`·`dist/`까지 함께 지운다. 추적하지 않는(gitignore되지 않은) 파일이 있으면 worktree와 로컬 branch 삭제를 건너뛰므로, 그때는 `git worktree remove` → `git branch -D` 순서로 정리한다(gh 2.101.0, 2026-10-04 실측).
 - 계획 승인은 파일 변경 승인이 아니다. commit, push, PR 생성은 사용자가 요청하거나 승인한 범위에서만 한다.
 - 변경 전에 관련 `docs/`를 먼저 읽고, docs와 구현이 어긋나면 사용자에게 알린다. 플랫폼 page를 조사하기 전에 `docs/platforms/`를 grep한다. 이미 실측된 사실이 있을 수 있다.
-- 산문은 한국어, 식별자와 도메인 용어는 원문이다([language](workflow/language.md)).
+- 산문은 한국어, 식별자와 도메인 용어는 원문이다. 도메인 용어는 `CONTEXT.md`의 표기를 따르고 새 번역어를 만들지 않는다. 사용자에게 보이는 UI 문구는 `docs/UI_GUIDE.md`의 locale 규칙을 따른다.
 - 치환 기반 편집(`sed`, python `str.replace`)은 반영됐는지 확인한다. 조용히 no-op되면 그 뒤 디버깅이 전부 엉뚱한 곳을 판다.
 - diff는 작고 테스트 가능하게 유지한다. `src/shared`와 `src/background`의 로직 파일은 같은 디렉터리에 `<모듈>.test.ts`를 두고, 버그 수정은 재현 테스트를 먼저 쓴다.
-- gate가 막으면 `--no-verify`로 우회하지 않고 차단 사유를 고친다.
 - 사용자가 명시적으로 요청하지 않는 한 루트 `README.md`를 수정하지 않는다.
-- 제품/아키텍처 세부 규칙을 이 파일이나 `workflow/`에 복제하지 않는다. 해당 `docs/` 문서를 갱신하고 링크한다.
+- 제품/아키텍처 세부 규칙을 이 파일에 복제하지 않는다. 해당 `docs/` 문서를 갱신하고 링크한다.
 
 ## 제품 불변식
 코드를 바꿀 때 어느 module에서든 지켜야 하는 것이다. 각 항목의 정본은 괄호의 문서다.
 
-- GitHub access/refresh token, Device Flow device code, legacy PAT, LeetCode/Programmers cookie, session token, 실제 사용자 secret을 source, fixture, docs 예시에 넣지 않는다. gate가 일부 패턴을 막지만 전부는 아니다.
+- GitHub access/refresh token, Device Flow device code, legacy PAT, LeetCode/Programmers cookie, session token, 실제 사용자 secret을 source, fixture, docs 예시에 넣지 않는다. CI secret gate가 일부 패턴을 막지만 전부는 아니다.
 - LeetCode/Programmers 문제 설명 전문을 저장하지 않는다(`PRIVACY.md`, `docs/PRD.md`).
 - content script에서 GitHub API를 직접 호출하지 않는다. 외부 write는 background service worker를 통한다([ADR 0011](docs/adr/0011-external-api-clients-in-background.md)).
 - 대상 GitHub repository나 branch를 코드 기본값으로 고정하지 않고, branch를 자동 생성하지 않는다. 사용자의 명시적 create action이 있을 때만 생성한다([ADR 0020](docs/adr/0020-user-selected-sync-repository-and-branch.md)).
@@ -70,15 +67,18 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 - Swift solution은 대상 저장소의 Xcode build source folder 아래에 만들지 않는다([ADR 0009](docs/adr/0009-swift-solutions-outside-xcode-build-folder.md)).
 - 외부 API error는 사용자에게 보여주기 전에 normalized error로 변환한다(`docs/ARCHITECTURE.md`).
 - `content_scripts` bundle은 classic script다. content entry와 SWEA MAIN world bridge build 결과에 static ESM `import`가 남지 않게 한다. `npm run build`가 검사한다.
-- `dist/`, `node_modules/`, coverage output, build artifact를 커밋하지 않는다. gate가 막는다.
+- `dist/`, `node_modules/`, coverage output, build artifact를 커밋하지 않는다. `.gitignore`가 1차로 막고, gate는 검사하지 않는다.
 
 ## Commands
-저장소 루트에서 실행한다. 범위별 추가 검증과 변경 종류별 확인 목록은 [`workflow/commands.md`](workflow/commands.md)에 있다.
+저장소 루트에서 실행한다. CI가 같은 명령을 돌린다. Node 하한은 `package.json`의 `engines`가 정하고 `ci.yml`의 `node-version`이 그 하한으로 고정되어 있으므로, 하한을 올릴 때는 두 곳을 함께 바꾼다.
 
 ```bash
 npm run typecheck
 npm test
 npm run build
+npm run verify:docs            # 문서를 옮기거나 링크를 바꿨을 때
+npm run build && npm run e2e   # e2e/, content script, manifest.json을 바꿨을 때
+python3 -m unittest discover -s scripts/secret_gate/tests -t scripts/secret_gate   # secret gate를 바꿨을 때
 ```
 
 ## When Stuck
