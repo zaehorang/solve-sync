@@ -35,8 +35,12 @@ describe("코드 폴더 안의 markdown", () => {
     expect(violations(root, rule)).toHaveLength(4);
   });
 
-  it("docs/와 예외인 e2e/README.md는 통과한다", () => {
-    expect(violations(repo({ "docs/a.md": "", "e2e/README.md": "" }), rule)).toEqual([]);
+  it("예외 없이 e2e/README.md도 잡는다", () => {
+    expect(violations(repo({ "e2e/README.md": "" }), rule)).toEqual([expect.stringContaining("e2e/README.md")]);
+  });
+
+  it("docs/의 markdown은 통과한다", () => {
+    expect(violations(repo({ "docs/a.md": "", "docs/E2E.md": "" }), rule)).toEqual([]);
   });
 
   it("규칙이 적용되지 않는 경로는 읽지 않는다", () => {

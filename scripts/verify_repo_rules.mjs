@@ -45,18 +45,10 @@ function isRealDirectory(path) {
 
 const CODE_DIRS = ["src/", "e2e/", "scripts/"];
 
-// 예외는 사유와 함께 여기 한 곳에만 둔다.
-const MARKDOWN_IN_CODE_ALLOWED = new Map([
-  // AGENTS.md와 docs/README.md가 자동 검증의 정본으로 가리킨다. 이 규칙이 생긴
-  // #120 이전부터 있었다. docs/로 옮길지는 사용자가 정한다.
-  ["e2e/README.md", "#120 이전부터 있던 자동 검증 정본"]
-]);
-
 function markdownInCodeFolders({ files }) {
   return files
     .filter((file) => /\.(md|markdown)$/i.test(file))
     .filter((file) => CODE_DIRS.some((dir) => file.startsWith(dir)))
-    .filter((file) => !MARKDOWN_IN_CODE_ALLOWED.has(file))
     .map(
       (file) =>
         `${file}: 코드 폴더(${CODE_DIRS.join(", ")}) 안에 markdown을 두지 않는다. ` +

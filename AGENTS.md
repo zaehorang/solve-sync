@@ -31,7 +31,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 - 런타임 구조, 데이터 흐름, storage, messaging, error model은 `docs/ARCHITECTURE.md`를 따른다.
 - 코드 폴더별 소유 책임과 변경 절차는 `docs/modules/`를 따른다. 제품 규칙의 정본은 아니며 위 문서들을 링크한다.
 - Options, Popup, Toast UI와 문구/접근성 규칙은 `docs/UI_GUIDE.md`를 따른다.
-- 수동 검증 절차는 `docs/MANUAL_VALIDATION.md`, 자동 검증은 `e2e/README.md`를 따른다.
+- 수동 검증 절차는 `docs/MANUAL_VALIDATION.md`, 자동 검증은 `docs/E2E.md`를 따른다.
 - Coding Platform별 route 출처, Accepted 감지 방식, solution code source, `acceptedSourceId` 형식, 오류 코드는 `docs/platforms/`를 따른다. 공통 계약과 플랫폼 사이의 차이는 `docs/platforms/README.md`에 있고, 플랫폼 문서는 공통과 다른 것만 적는다.
 - 사용자 관점의 관측 가능한 동작 명세는 `docs/specs/`, 구현 계약은 `docs/platforms/`를 따른다. 둘이 어긋나면 구현이 무엇을 하는지는 `docs/platforms/`가 맞고, 그것이 옳은 동작인지는 `docs/specs/`의 열린 질문으로 올린다([규칙](docs/specs/README.md)).
 - 도메인 용어의 정의와 표기는 `CONTEXT.md`를 따른다.
@@ -75,7 +75,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 
 | 규칙 | 장치 | 증명 |
 |---|---|---|
-| 코드 폴더(`src/`, `e2e/`, `scripts/`) 안에 markdown(`.md`·`.markdown`, 대소문자 무관)을 두지 않는다. 대신 폴더 설명은 `docs/modules/<폴더>.md`에, 그 밖의 문서는 `docs/README.md`의 자리에 둔다. 예외는 `e2e/README.md` 하나다 | `scripts/verify_repo_rules.mjs` · `npm test` | `1c8a7cf`(#119) tree의 `src/*/AGENTS.md`·`e2e/AGENTS.md` 6건에서 실패. 테스트: 대문자 확장자·`.markdown`, 규칙 밖의 읽을 수 없는 폴더 |
+| 코드 폴더(`src/`, `e2e/`, `scripts/`) 안에 markdown(`.md`·`.markdown`, 대소문자 무관)을 두지 않는다. 대신 폴더 설명은 `docs/modules/<폴더>.md`에, 그 밖의 문서는 `docs/README.md`의 자리에 둔다 | `scripts/verify_repo_rules.mjs` · `npm test` | `1c8a7cf`(#119) tree의 `src/*/AGENTS.md`·`e2e/AGENTS.md` 6건에서 실패. 테스트: 대문자 확장자·`.markdown`, 규칙 밖의 읽을 수 없는 폴더 |
 | `src/shared`·`src/background`의 로직 파일에 테스트 없이 두지 않는다. 대신 같은 디렉터리에 `<모듈>.test.ts`를 둔다 | `scripts/verify_repo_rules.mjs` · `npm test` | `9ef8d90`(#28) tree의 `languageRegistry.ts`·`githubAppConfig.ts`에서 실패(#30이 메웠다). 테스트: sibling 없는 로직 파일 |
 | 코드 폴더(`src/` 바로 아래 폴더, `e2e`)를 module 문서 없이 두지 않는다. 대신 `docs/modules/<폴더>.md`와 `docs/modules/README.md` 표의 행을 같은 PR에서 더한다 | `scripts/verify_repo_rules.mjs` · `npm test` | 재현: #71(`c365716`)이 `e2e/`를 module 문서 없이 더한 상태(HEAD에서 `e2e.md`와 표 행 제거)에서 실패. 테스트: 표 칸 공백 차이 |
 | ADR 번호를 재사용하거나 `docs/adr/README.md`의 목록·다음 번호를 빼먹지 않는다. 대신 새 ADR과 같은 commit에서 목록 행(같은 번호의 파일을 한 번만 링크)과 "다음에 쓸 번호"를 갱신하고, 폐기한 번호는 "번호 구멍"에 적는다 | `scripts/verify_repo_rules.mjs` · `npm test`. 재사용은 현재 트리만 본다: 같은 번호의 파일 둘, 지금 "번호 구멍"에 적힌 번호의 파일. 구멍 목록에서 번호를 지우고 다시 쓰거나, 파일과 행을 함께 지운 번호를 다시 쓰면 잡지 못한다 | `9ef8d90`(#28) tree(목록이 없어 #30이 메웠다)에서 실패. 재현: HEAD에 `0048`을 목록 없이, 구멍 번호 `0031`을 재사용해 더하면 4건으로 실패. 테스트: 다른 번호의 파일을 가리키는 행, 중복 행, CRLF README, 구멍 번호 재사용 |
