@@ -43,7 +43,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 
 ## 작업 방식
 - `main`에 직접 commit하지 않는다. `{type}/{slug}` branch에서 작업하고 PR로 전달한다. type은 conventional commit type과 같다(`feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`). PR 본문은 `.github/PULL_REQUEST_TEMPLATE.md`를 따른다.
-- worktree는 필수가 아니다. 여러 agent가 병렬로 작업할 때는 같은 디렉터리의 branch를 갈아타면 서로의 작업이 깨지므로 worktree를 나눈다. e2e를 돌릴 worktree에는 `.env`를 복사한다.
+- worktree는 필수가 아니다. 여러 agent가 병렬로 작업할 때는 같은 디렉터리의 branch를 갈아타면 서로의 작업이 깨지므로 worktree를 나눈다. e2e를 돌릴 worktree에는 `.env`를 복사한다. 주 디렉터리에서 `gh pr merge --delete-branch`를 돌리면 worktree와 그 안의 `.env`·`dist/`까지 함께 지운다. 추적하지 않는(gitignore되지 않은) 파일이 있으면 worktree와 로컬 branch 삭제를 건너뛰므로, 그때는 `git worktree remove` → `git branch -D` 순서로 정리한다(gh 2.101.0, 2026-10-04 실측).
 - 계획 승인은 파일 변경 승인이 아니다. commit, push, PR 생성은 사용자가 요청하거나 승인한 범위에서만 한다.
 - 변경 전에 관련 `docs/`를 먼저 읽고, docs와 구현이 어긋나면 사용자에게 알린다. 플랫폼 page를 조사하기 전에 `docs/platforms/`를 grep한다. 이미 실측된 사실이 있을 수 있다.
 - 산문은 한국어, 식별자와 도메인 용어는 원문이다. 도메인 용어는 `CONTEXT.md`의 표기를 따르고 새 번역어를 만들지 않는다. 사용자에게 보이는 UI 문구는 `docs/UI_GUIDE.md`의 locale 규칙을 따른다.
@@ -70,7 +70,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 - `dist/`, `node_modules/`, coverage output, build artifact를 커밋하지 않는다. `.gitignore`가 1차로 막고, gate는 검사하지 않는다.
 
 ## Commands
-저장소 루트에서 실행한다. CI가 같은 명령을 돌린다.
+저장소 루트에서 실행한다. CI가 같은 명령을 돌린다. Node 하한은 `package.json`의 `engines`가 정하고 `ci.yml`의 `node-version`이 그 하한으로 고정되어 있으므로, 하한을 올릴 때는 두 곳을 함께 바꾼다.
 
 ```bash
 npm run typecheck
