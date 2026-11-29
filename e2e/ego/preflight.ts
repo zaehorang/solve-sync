@@ -18,7 +18,12 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 
-import { isCodingPlatform, type CodingPlatform } from "../../src/shared/types";
+import {
+  isCodingPlatform,
+  type CodingPlatform,
+  type SyncBranch,
+  type SyncRepository
+} from "../../src/shared/types";
 import {
   createRunBranch,
   deleteRunBranch,
@@ -74,6 +79,11 @@ export type PreflightResult =
       readonly buildId: string;
       readonly stateFile: string;
       readonly swept: string[];
+      /** 확장의 `settings:write`에 그대로 넣는 값. 공개 메타데이터뿐이다. */
+      readonly settingsUpdate: {
+        readonly syncRepository: SyncRepository;
+        readonly syncBranch: SyncBranch;
+      };
     }
   | { readonly ok: false; readonly reason: string };
 
@@ -195,7 +205,8 @@ export async function runPreflight(
     nonce: state.nonce,
     buildId: state.buildId,
     stateFile,
-    swept
+    swept,
+    settingsUpdate: { syncRepository: repository, syncBranch: branch }
   };
 }
 
@@ -313,7 +324,7 @@ async function main(): Promise<void> {
     result,
     [
       `사전 확인 통과. run ${result.runId}`,
-      `  확장에 넣을 값: Sync Repository ${result.repository}, Sync Branch ${result.branch}`,
+      `  확장에 넣을 값: Sync Repository ${result.repository}, Sync Branch ${result.branch} (JSON의 settingsUpdate)`,
       `  제출 code에 넣을 nonce: ${result.nonce}`,
       `  상태 파일: ${result.stateFile}`,
       result.swept.length > 0 ? `  끊긴 실행의 branch ${result.swept.length}개를 치웠다.` : "",

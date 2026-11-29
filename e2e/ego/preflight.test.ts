@@ -72,6 +72,10 @@ describe("preflight", () => {
       nonce: result.nonce,
       buildId: BUILD_ID
     });
+    expect(result.settingsUpdate).toEqual({
+      syncRepository: repository,
+      syncBranch: { name: "e2e/uuid-1", sha: "basesha", protected: false }
+    });
     expect(github.sweepStaleRunBranches).toHaveBeenCalledTimes(1);
   });
 
