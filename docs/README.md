@@ -25,7 +25,7 @@ Accepted 감지는 content script(플랫폼 페이지 안에서 도는 확장 �
 | 플랫폼 동작을 개발 지식 없이 검수 (구현 계약은 platforms, 사용자 관점 동작은 specs가 정본) | [specs](specs/README.md) |
 | 화면 구성, 문구, 접근성 | [UI_GUIDE](UI_GUIDE.md) |
 | 손으로 확인하는 절차 | [MANUAL_VALIDATION](MANUAL_VALIDATION.md) |
-| 자동 검증(e2e) 실행 | [e2e/README](../e2e/README.md) |
+| 자동 검증(e2e) 실행 | [E2E](E2E.md) |
 | GitHub App 등록과 tester 설치 | [GITHUB_APP_SETUP](GITHUB_APP_SETUP.md) |
 | Chrome Web Store 배포 운영 기준, 제출 조건과 Release Gate | [CHROME_WEB_STORE](CHROME_WEB_STORE.md) |
 | Store Listing, Privacy 답변과 reviewer 안내 초안 | [STORE_SUBMISSION](STORE_SUBMISSION.md) |

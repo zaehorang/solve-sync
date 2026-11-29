@@ -13,4 +13,4 @@
 
 `scripts/secret_gate/`는 CI 전용이라 module 문서를 두지 않는다. 설명은 `ci_gate.py` docstring에 있다.
 
-각 문서의 절은 Owns, Common changes, Non-obvious, Dependencies 네 개다. 전체 흐름은 [ARCHITECTURE](../ARCHITECTURE.md)가, 제품 규칙은 각 `docs/` 정본이 맡고, 이 문서들은 그것을 링크만 한다. 새 최상위 코드 폴더를 만들면 문서와 이 표의 행을 같은 PR에서 추가한다.
+각 문서의 절은 Owns, Common changes, Non-obvious, Dependencies 네 개다. 전체 흐름은 [ARCHITECTURE](../ARCHITECTURE.md)가, 제품 규칙은 각 `docs/` 정본이 맡고, 이 문서들은 그것을 링크만 한다. 새 최상위 코드 폴더를 만들면 문서와 이 표의 행을 같은 PR에서 추가한다. 빠지면 `npm test`(`scripts/verify_repo_rules.mjs`)가 실패한다.

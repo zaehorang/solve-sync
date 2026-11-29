@@ -5,7 +5,7 @@ description: solve-sync e2e 검증을 상황에 맞게 고르고 준비물을 �
 
 # e2e
 
-e2e 계층마다 명령, 준비물, 위험이 다르다. 이 skill은 **선택 → 준비물 확인 → npm 명령 실행 → 결과 표 정리** 순서로만 일한다. 판정 로직은 `e2e/support/preflight.ts`에 있고 이 skill은 그 출력을 읽는다. 계층의 정의와 이유는 [`e2e/README.md`](../../../e2e/README.md)를 따른다.
+e2e 계층마다 명령, 준비물, 위험이 다르다. 이 skill은 **선택 → 준비물 확인 → npm 명령 실행 → 결과 표 정리** 순서로만 일한다. 판정 로직은 `e2e/support/preflight.ts`에 있고 이 skill은 그 출력을 읽는다. 계층의 정의와 이유는 [`docs/E2E.md`](../../../docs/E2E.md)를 따른다.
 
 **값(token, 계정, 쿠키)은 어디에도 출력하지 않는다.** `.env`를 `cat`하지 않고 `.verification-profile/`의 파일을 열지 않는다. 쿠키 만료는 미리 판정하지 않는다. 실행 중 로그인 대기로 드러난다.
 

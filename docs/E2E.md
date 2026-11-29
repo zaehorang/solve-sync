@@ -1,6 +1,6 @@
 # 검증 하네스
 
-> **Description**: Sealed E2E, GitHub write, Contract Check와 풀사이클을 실행하는 하네스다. 계층의 정의와 각 계층이 잡지 못하는 것은 [Coding Platform 연동 계약](../docs/platforms/README.md#검증-공통-계약)을 따른다.
+> **Description**: Sealed E2E, GitHub write, Contract Check와 풀사이클을 실행하는 하네스다. 계층의 정의와 각 계층이 잡지 못하는 것은 [Coding Platform 연동 계약](platforms/README.md#검증-공통-계약)을 따른다.
 
 ## 왜 `src/` 밖인가
 
@@ -19,7 +19,7 @@ e2e/
                  # Verification Profile, Verification Repository, 자격증명
 ```
 
-드라이버는 [`drivers/index.ts`](drivers/index.ts)에 등록한 것만 spec이 돈다. 새 플랫폼은 드라이버 파일 하나와 거기 한 줄로 붙는다.
+드라이버는 [`drivers/index.ts`](../e2e/drivers/index.ts)에 등록한 것만 spec이 돈다. 새 플랫폼은 드라이버 파일 하나와 거기 한 줄로 붙는다.
 
 ## 실행
 
@@ -68,7 +68,7 @@ npm run e2e:capture:swea   # SWEA는 로그인과 정답·오답 캡처를 한 �
 | Programmers | Verification Profile의 쿠키 | **하지 않는다** | 검증 계정이 Google 로그인이다. 자동화하려면 Google의 인증 흐름을 타야 하고 거기서 2단계 인증과 bot 판정에 걸린다 |
 | SW Expert Academy | 브라우저 프로세스 안에만 | **한다** | `SESSION` 쿠키가 만료 기한 없이 발급되는 진짜 session cookie라 브라우저가 꺼지면 사라진다. 실행마다 로그인이 필요해 선택지가 없었다 |
 
-**쿠키로 사는 둘은 그 쿠키가 만료되면 실행을 실패시키지 않고 사람을 기다린다.** 창을 띄운 채 최대 5분 멈추고, 로그인하면 그대로 이어서 진행한다. 실패시키면 사람이 로그인하고 명령을 다시 치는 두 단계가 되는데, 브라우저를 세우고 설정을 심는 앞단이 길어 다시 도는 비용이 크다. 구현은 [`support/manualLogin.ts`](support/manualLogin.ts)에 있고 풀사이클과 Contract Check가 함께 쓴다.
+**쿠키로 사는 둘은 그 쿠키가 만료되면 실행을 실패시키지 않고 사람을 기다린다.** 창을 띄운 채 최대 5분 멈추고, 로그인하면 그대로 이어서 진행한다. 실패시키면 사람이 로그인하고 명령을 다시 치는 두 단계가 되는데, 브라우저를 세우고 설정을 심는 앞단이 길어 다시 도는 비용이 크다. 구현은 [`support/manualLogin.ts`](../e2e/support/manualLogin.ts)에 있고 풀사이클과 Contract Check가 함께 쓴다.
 
 **실패 trace에 로그인 흐름이 남는다.** `playwright.config.ts`가 `trace: "retain-on-failure"`라, 사람이 로그인하는 동안의 navigation과 화면 snapshot이 실패 시 trace에 보존된다. Programmers는 Google 로그인이라 여기에 인가 코드가 query로 실린 callback URL이 들어갈 수 있다. `.env`의 자격증명 자체는 새지 않지만(대기 경로는 platform 이름만 찍는다) **실패한 실행의 `test-results/`를 공유하거나 issue에 첨부하지 않는다.** 실패 메시지에는 URL 전체 대신 origin만 남긴다.
 
@@ -82,7 +82,7 @@ npm run e2e:capture:swea   # SWEA는 로그인과 정답·오답 캡처를 한 �
 
 **확장 없이 뜬다.** 확장이 켜진 채로 실제 제출을 하면 진짜 sync가 돌아 실사용 Sync Repository에 캡처용 제출이 그대로 commit된다. 사람이 푼 것과 구분되지 않는 기록이 남고, 지우려면 저장소를 직접 고쳐야 한다.
 
-**제출은 자동화돼 있다.** selector는 전부 실제 page를 열어 확인한 것이고 [`capture/drivers.ts`](capture/drivers.ts)에 근거와 함께 적혀 있다. 추측한 selector를 코드에 박는 것이 이 계층이 없애려는 문제 그 자체이므로, 그 값을 바꿀 때는 반드시 실제 page에서 다시 확인한다.
+**제출은 자동화돼 있다.** selector는 전부 실제 page를 열어 확인한 것이고 [`capture/drivers.ts`](../e2e/capture/drivers.ts)에 근거와 함께 적혀 있다. 추측한 selector를 코드에 박는 것이 이 계층이 없애려는 문제 그 자체이므로, 그 값을 바꿀 때는 반드시 실제 page에서 다시 확인한다.
 
 **제출 앞에 문이 둘 있다.** 제출은 되돌릴 수 없고 SWEA는 횟수 상한까지 있다.
 
@@ -93,7 +93,7 @@ npm run e2e:capture:swea   # SWEA는 로그인과 정답·오답 캡처를 한 �
 
 ### 남기지 않는 것
 
-redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사한다. 새면 저장하지 않고 멈춘다. 규칙은 [`capture/redact.ts`](capture/redact.ts)에 있고 [`capture/redact.test.ts`](capture/redact.test.ts)가 고정한다.
+redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사한다. 새면 저장하지 않고 멈춘다. 규칙은 [`capture/redact.ts`](../e2e/capture/redact.ts)에 있고 [`capture/redact.test.ts`](../e2e/capture/redact.test.ts)가 고정한다.
 
 **solution code는 세 경로로 샜었다**(2026-08-25에 찾아 막았다). 어느 것도 `<textarea>` 비우기로는 잡히지 않는다.
 
@@ -111,13 +111,13 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 **GitHub를 설정하지 않고 돌린다.** `setup_required` entry가 남고 거기에 platform·problem이 들어 있다. 네트워크를 타지 않아 secret 없이 fork PR에서도 돈다.
 
-[`swea-bridge.spec.ts`](swea-bridge.spec.ts)가 같은 뼈대를 한 번 더 쓴다. **SWEA bridge가 code를 읽지 못할 때 `swea_extract_failed`로 끝나는지**를 보는데, 그러려면 `setup_required` 앞을 지나야 해서 auth와 settings를 심는다. token은 아무 값이어도 된다 — `resolveSweaSource`가 GitHub 호출 앞에서 끝난다. 재생 전에 MAIN world bridge가 실제로 응답하는 것을 먼저 확인한다. 그 확인이 없으면 bridge bundle이 통째로 빠져도 같은 결과가 나와 아무것도 구분하지 못한다.
+[`swea-bridge.spec.ts`](../e2e/swea-bridge.spec.ts)가 같은 뼈대를 한 번 더 쓴다. **SWEA bridge가 code를 읽지 못할 때 `swea_extract_failed`로 끝나는지**를 보는데, 그러려면 `setup_required` 앞을 지나야 해서 auth와 settings를 심는다. token은 아무 값이어도 된다 — `resolveSweaSource`가 GitHub 호출 앞에서 끝난다. 재생 전에 MAIN world bridge가 실제로 응답하는 것을 먼저 확인한다. 그 확인이 없으면 bridge bundle이 통째로 빠져도 같은 결과가 나와 아무것도 구분하지 못한다.
 
 ### 왜 뼈대는 짓고 text는 짓지 않는가
 
 캡처는 DOM 전체를 찍은 snapshot이 아니라 **mutation 기록**(제출 뒤 화면이 어떻게 바뀌었는지를 변경 단위로 적은 것)이고, mutation의 `target`에 node 경로가 없어(`{kind, name}`뿐) 기록을 그대로 되감을 수 없다. 그래서 뼈대는 드라이버가 최소한으로 짓는다.
 
-그 자유도가 판정 text까지 번지면 **우리가 상상한 DOM으로 우리 adapter를 검증하는 순환**이 되어 통과해도 아무것도 보장하지 않는다. 그래서 판정 text는 드라이버에 상수로 두되 [`support/capturedResult.ts`](support/capturedResult.ts)가 그 값이 캡처에 실재하는지 재생 전에 확인한다. 플랫폼이 문구를 바꿔 새 캡처가 들어오면 이 확인이 먼저 깨진다.
+그 자유도가 판정 text까지 번지면 **우리가 상상한 DOM으로 우리 adapter를 검증하는 순환**이 되어 통과해도 아무것도 보장하지 않는다. 그래서 판정 text는 드라이버에 상수로 두되 [`support/capturedResult.ts`](../e2e/support/capturedResult.ts)가 그 값이 캡처에 실재하는지 재생 전에 확인한다. 플랫폼이 문구를 바꿔 새 캡처가 들어오면 이 확인이 먼저 깨진다.
 
 ## 풀사이클
 
@@ -131,7 +131,7 @@ E2E_LIVE_PLATFORM=swea E2E_LIVE_SUBMIT=1 npm run e2e:full-cycle   # 하나만
 
 이 계층만이 실증하는 것은 **실제 플랫폼 DOM에서 난 실제 Accepted가 실제 GitHub commit이 되는 전 구간**이다. 앞의 세 계층은 각자 그 일부만 본다.
 
-제출은 [`capture/drivers.ts`](capture/drivers.ts)를 그대로 쓴다. selector를 두 곳에 두면 하나가 조용히 낡는다.
+제출은 [`capture/drivers.ts`](../e2e/capture/drivers.ts)를 그대로 쓴다. selector를 두 곳에 두면 하나가 조용히 낡는다.
 
 ### 제출 앞에 문이 다섯 있다
 
@@ -192,7 +192,7 @@ E2E_GITHUB_TOKEN=...
 
 `content:accepted_detected`는 **sender가 content script인지 검사하지 않는다.** `externally_connectable`이 없어 외부 web page는 못 보내지만 같은 확장의 어느 context든 보낼 수 있다. 나중에 sender 검증을 조이면 이 계층도 함께 고쳐야 한다.
 
-auth session은 `chrome.storage.local`에 직접 심는다. `BackgroundRuntimeOptions.authManager` 주입은 프로덕션이 아닌 번들을 로드하게 되어 이 계층의 전제를 깨기 때문이다. 대가는 **storage schema가 바뀌면 하네스가 조용히 어긋난다**는 것이고, [`auth-seed.spec.ts`](auth-seed.spec.ts)가 제품 parser로 그것을 막는다. secret 없이 돈다.
+auth session은 `chrome.storage.local`에 직접 심는다. `BackgroundRuntimeOptions.authManager` 주입은 프로덕션이 아닌 번들을 로드하게 되어 이 계층의 전제를 깨기 때문이다. 대가는 **storage schema가 바뀌면 하네스가 조용히 어긋난다**는 것이고, [`auth-seed.spec.ts`](../e2e/auth-seed.spec.ts)가 제품 parser로 그것을 막는다. secret 없이 돈다.
 
 이 계층이 잡지 못하는 것은 **실제 인증 경로**다. Device Flow와 token refresh는 세션을 심어 건너뛰므로 풀사이클이 실증한다.
 
@@ -200,7 +200,7 @@ auth session은 `chrome.storage.local`에 직접 심는다. `BackgroundRuntimeOp
 
 하네스 배선, Sealed E2E, GitHub write 계층이 동작한다. 확장이 로드되고, 캡처에서 온 판정 text가 Sync History까지 도달하고, 합성 event가 Verification Repository의 commit이 되는 것까지 확인한다. 세 플랫폼 드라이버가 모두 Sealed를 통과한다.
 
-드라이버 계약은 [`drivers/types.ts`](drivers/types.ts)에 있고, 세 플랫폼의 정답·오답 fixture 여섯 개가 `fixtures/`에 있다. 각 fixture가 담은 판정과 재생할 때 주의할 점은 해당 플랫폼 문서를 따른다.
+드라이버 계약은 [`drivers/types.ts`](../e2e/drivers/types.ts)에 있고, 세 플랫폼의 정답·오답 fixture 여섯 개가 `e2e/fixtures/`에 있다. 각 fixture가 담은 판정과 재생할 때 주의할 점은 해당 플랫폼 문서를 따른다.
 
 **네 계층이 모두 세 플랫폼에서 통과한다**(2026-08-26, 2026-10-04 재확인). CI가 도는 것은 Sealed와 GitHub write 둘이고, Contract Check와 풀사이클은 로그인 세션과 headed 브라우저가 필요해 사람이 돌린다.
 
@@ -213,7 +213,7 @@ Playwright 번들 Chromium을 기본 설정으로 띄우면 **LeetCode 로그인
 
 그래서 `channel: "chrome"`으로 실제 Chrome을 쓰고 `ignoreDefaultArgs: ["--enable-automation"]`와 `--disable-blink-features=AutomationControlled`를 준다. 이러면 `navigator.webdriver`가 `false`가 되고 로그인 폼이 정상적으로 뜬다.
 
-Sealed E2E는 이 조건이 필요 없다. 실제 플랫폼을 상대하지 않기 때문이며, CI에는 Chrome이 없으므로 [`support/extension.ts`](support/extension.ts)는 계속 번들 Chromium을 쓴다.
+Sealed E2E는 이 조건이 필요 없다. 실제 플랫폼을 상대하지 않기 때문이며, CI에는 Chrome이 없으므로 [`support/extension.ts`](../e2e/support/extension.ts)는 계속 번들 Chromium을 쓴다.
 
 ## headless에서 확장을 로드하려면 채널을 명시해야 한다
 

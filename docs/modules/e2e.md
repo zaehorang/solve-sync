@@ -1,6 +1,6 @@
 # e2e
 
-빌드된 확장을 실제 Chrome에 로드해 제품 밖에서 검증하는 module이다. 캡처 도구, fixture, Verification Profile, Platform E2E Driver를 소유한다. 계층별 설명과 실행 절차는 [`README.md`](../../e2e/README.md), 플랫폼 계약과 실측값은 [`docs/platforms/`](../platforms/)를 따른다. 이 문서는 그 둘에 없는 비직관적 규칙만 담는다.
+빌드된 확장을 실제 Chrome에 로드해 제품 밖에서 검증하는 module이다. 캡처 도구, fixture, Verification Profile, Platform E2E Driver를 소유한다. 계층별 설명과 실행 절차는 [`docs/E2E.md`](../E2E.md), 플랫폼 계약과 실측값은 [`docs/platforms/`](../platforms/)를 따른다. 이 문서는 그 둘에 없는 비직관적 규칙만 담는다.
 
 ## Owns
 - Platform E2E Driver([`drivers/`](../../e2e/drivers/))와 세 플랫폼이 함께 지키는 계약([`drivers/types.ts`](../../e2e/drivers/types.ts))
@@ -11,7 +11,7 @@
 ## Common changes
 - 새 Coding Platform 추가 → [`drivers/`](../../e2e/drivers/)에 driver 파일 하나를 만들고 [`drivers/index.ts`](../../e2e/drivers/index.ts)에 한 줄로 등록한다. 등록한 것만 spec이 돈다.
 - fixture 갱신 → `npm run e2e:capture`로 다시 캡처한다. 손으로 고치지 않는다. 실측이 아닌 fixture는 이 계층이 없애려는 문제 그 자체다.
-- 계층을 추가하거나 실행 조건을 바꿈 → [`README.md`](../../e2e/README.md)의 해당 절과 CI job 배선을 함께 본다.
+- 계층을 추가하거나 실행 조건을 바꿈 → [`docs/E2E.md`](../E2E.md)의 해당 절과 CI job 배선을 함께 본다.
 
 ```bash
 npm run build && npm run e2e
@@ -36,4 +36,4 @@ npm run build && npm run e2e
 - imports: 확장은 `dist/`의 빌드 산출물을 load한다. 검증 보조용으로 `src/shared`의 policy·storage 값과 content의 Adapter helper·bridge protocol을 직접 import하는 곳이 있다. Playwright.
 - imported by: 없다. vite 진입점에 걸리지 않아 확장 번들에 절대 포함되지 않으므로, 제품이 쓰지 않는 selector가 여기에만 존재할 수 있다.
 - 타입: [`tsconfig.json`](../../e2e/tsconfig.json)으로 따로 검사한다. root `tsconfig.json`은 `types: ["chrome", "vitest/globals"]`라 Playwright 타입과 한 program에 섞을 수 없다.
-- 계약 문서: [실행 절차와 계층](../../e2e/README.md), [Coding Platform 공통 계약](../platforms/README.md), [Manual Validation](../MANUAL_VALIDATION.md)
+- 계약 문서: [실행 절차와 계층](../E2E.md), [Coding Platform 공통 계약](../platforms/README.md), [Manual Validation](../MANUAL_VALIDATION.md)
