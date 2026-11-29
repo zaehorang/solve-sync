@@ -126,9 +126,9 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 | 명령 | 하는 일 |
 |---|---|
-| `npm run -s ego:build` | build → `~/.solve-sync-ego/dist`로 mirror → `BUILD_ID` 기록 |
+| `npm run -s ego:build` | **항상 build한 뒤** `~/.solve-sync-ego/dist`로 mirror → `BUILD_ID` 기록. 대상은 이 경로 하나뿐이고 symlink는 거부한다. 이전 빌드를 재사용하는 옵션은 없다 |
 | `npm run -s ego:preflight -- --platform <p> --loaded-build-id "<확장이 읽은 값>"` | Verification Repository(표식 파일 포함)와 로드된 빌드 확인 → run branch·nonce·상태 파일 생성. 실패하면 "제출하지 않는다" |
-| `npm run -s ego:preflight -- --confirm --run <id> --repository <o/n> --branch <b> --github-connected <bool> --auto-sync <bool> [--require-auto-sync]` | 확장이 되읽어 준 실제 설정이 **지금 저장소의 표식**과 이번 run branch에 맞는지 확인. 제출 직전에는 `--require-auto-sync` |
+| `npm run -s ego:preflight -- --confirm --run <id> --repository <o/n> --branch <b> --github-connected <bool> --app-access <bool> --auto-sync <bool> [--require-auto-sync]` | 확장이 되읽어 준 실제 설정이 **지금 저장소의 표식**과 이번 run branch에 맞는지, 확장 자신의 token으로 저장소에 접근되는지(`--app-access`) 확인. 제출 직전에는 `--require-auto-sync` |
 | `npm run -s ego:judge -- --run <id> --stage <단계> --problem <id> --lines <n> --code-hash <h>` | run branch의 실제 상태를 단계별 기댓값과 대조 |
 | `npm run -s ego:judge -- --run <id> --cleanup` | run branch 삭제. 상태 파일의 저장소가 지금 설정과 다르면 멈춘다 |
 
@@ -151,7 +151,7 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 모든 commit에서 확인하는 것:
 
 - message가 `buildGitHubCommitMessage`의 결과와 같다(revision 번호 포함).
-- **commit이 바꾼 파일이 기대와 같다(7).** 기대는 제품의 함수(`mergeReadmeManagedBlock`, `renderManagedReadmeTable`)로 계산한다. 첫 Accepted는 Solution File·Solution README·Solution Catalog가 모두 바뀐다. **같은 code의 두 번째 Accepted는 Catalog만 바뀐다** — Solution File과 README 내용이 그대로라 GitHub의 변경 목록에 없다. 세 파일이 항상 함께 바뀐다고 가정하지 않는다.
+- **commit이 바꾼 파일이 기대와 같다(7).** 두 번째 Accepted는 code가 첫 Accepted와 같아야 하며(5) 다른 code면 실패한다. 기대는 제품의 함수(`mergeReadmeManagedBlock`, `renderManagedReadmeTable`)로 계산한다. 첫 Accepted는 Solution File·Solution README·Solution Catalog가 모두 바뀐다. **같은 code의 두 번째 Accepted는 Catalog만 바뀐다** — Solution File과 README 내용이 그대로라 GitHub의 변경 목록에 없다. 세 파일이 항상 함께 바뀐다고 가정하지 않는다.
 - Solution README가 Catalog의 projection과 같다.
 - Solution File에 이번 실행의 nonce가 있다.
 - 최신 Solution File의 내용 hash가 제출 직전 editor를 되읽은 code의 hash와 같다(6). 줄 수도 비교한다. LeetCode는 code가 background의 GraphQL 조회에서 와서 풀사이클도 줄 수를 단언하지 않았으므로 줄 수만 값을 남기고 판정은 깨지 않는다(`~`로 표시). hash는 모든 플랫폼에서 단언한다. 첫 LeetCode 실행에서 정상 제출이 hash로 실패하면 그 원인(정규화 밖의 차이)을 이 절에 적는다.
@@ -165,7 +165,8 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 ### 전제
 
 - ego-browser 0.6.3.17의 "solve-sync QA" profile에 `~/.solve-sync-ego/dist`가 unpacked로 설치돼 있고(설치는 사람이 한 번 한다), 네 플랫폼에 로그인돼 있고, GitHub App 연결이 돼 있다.
-- 확장의 GitHub App 설치 범위가 Verification Repository를 포함한다. 확장은 자기 App token으로 commit하므로 `.env`의 token과 별개다.
+- 확장의 GitHub App 설치 범위가 Verification Repository를 포함한다. 확장은 자기 App token으로 commit하므로 `.env`의 token과 별개다. 사전 확인이 `.env`의 token으로 읽을 수 있다는 것은 이를 보장하지 않으므로, skill이 확장 page에서 `github:branches:list`와 `github:connection:test`를 불러 그 결과를 `--confirm --app-access`로 넘긴다. 접근하지 못하면 "App 설치 범위에 저장소가 없다"로 멈추고 사람이 설치 범위에 저장소를 추가한다.
+- `BUILD_ID`는 `<sha7>[+dirty] src=<빌드 입력 fingerprint> dist=<산출물 해시>`다. fingerprint는 HEAD, 추적 파일의 dirty diff, 추적하지 않는 새 소스, `.env*`의 `VITE_*` 줄의 해시이고 사전 확인이 지금 값과 대조한다. 빌드 뒤 소스를 고치고 다시 빌드하지 않았다면 실패한다.
 - 스크립트는 `.env`의 `E2E_GITHUB_REPOSITORY`·`E2E_GITHUB_TOKEN`을 쓴다.
 - **Verification Repository는 저장소 쪽 표식으로 확인한다.** `.env`의 이름과 GitHub이 돌려준 이름이 같다는 것만으로는 실사용 Sync Repository와 구분되지 않는다. default branch 루트에 표식 파일 `.solve-sync-verification.json`이 있고 그 안의 `repository`가 이 저장소 이름과 같을 때만 통과한다. 표식이 없으면 사전 확인과 `--confirm`이 non-zero로 멈춘다. 이 저장소 이름은 코드에 고정하지 않는다([ADR 0020](adr/0020-user-selected-sync-repository-and-branch.md)). 표식은 Verification Repository에 한 번 만든다.
 
@@ -176,7 +177,7 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
   ```
 
   형식은 [`verificationMarker.ts`](../e2e/ego/verificationMarker.ts)가 정한다.
-- run branch 이름은 `e2e/run-{생성 시각 ms}-{uuid}`다. 끊긴 실행이 남긴 branch는 다음 사전 확인이 쓸어내는데, **이 형식의 branch만, 이름의 생성 시각이 2시간 넘은 것만** 지운다. 사람이 만든 `e2e/...` branch와 이전 형식(`e2e/{uuid}`)은 건드리지 않는다. 이전 형식이 남아 있으면 사람이 지운다. Playwright의 GitHub write 계층과 풀사이클도 같은 함수를 쓴다.
+- run branch 이름은 `e2e/run-{생성 시각 ms}-{uuid}`다. 끊긴 실행이 남긴 branch는 다음 사전 확인이 쓸어내는데, **이 형식의 branch만, 이름의 생성 시각과 끝 commit 시각이 모두 2시간 넘은 것만** 지운다(commit이 없는 새 branch의 끝 commit 시각은 default branch의 것이라 오래돼 보이므로 생성 시각이 먼저 막고, 오래전에 만든 branch라도 최근 commit이 있으면 쓰이는 중이다). 삭제 응답이 404(이미 없음)가 아니면서 실패(422 등)면 실패로 끝난다. 사람이 만든 `e2e/...` branch와 이전 형식(`e2e/{uuid}`)은 건드리지 않는다. 이전 형식이 남아 있으면 사람이 지운다. Playwright의 GitHub write 계층과 풀사이클도 같은 함수를 쓴다.
 
 ## 풀사이클
 

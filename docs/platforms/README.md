@@ -203,7 +203,7 @@ npm run build
 4. 실패 제출(Wrong Answer, 컴파일 오류)을 만든다. 새 sync가 없어야 한다.
 5. **Code를 그대로 두고** 두 번째 Accepted 제출을 만든다. 두 번째 Solution Revision commit이 정확히 하나 생기고 commit message의 revision 번호가 하나 올라갔는지 확인한다. 어느 commit이 이번 제출의 것인지 가려야 하면 code에 실행마다 다른 marker 한 줄을 둔다.
 6. 각 Solution File이 Run이나 실패 제출의 code가 아니라 해당 Accepted를 관찰한 시점의 code와 일치하는지 확인한다.
-7. 각 commit이 Solution File, Solution README와 Solution Catalog를 함께 변경했는지 확인한다.
+7. 각 commit이 바꾼 파일이 기대와 같은지 확인한다. 새 풀이의 첫 commit은 Solution File, Solution README와 Solution Catalog를 함께 바꾸고, **같은 code의 정상 재제출은 Solution Catalog(revision 번호)만 바꾼다** — 파일과 README 내용이 그대로라 변경 목록에 없다.
 8. 다른 문제로 이동해 Accepted를 만든다. 현재 route의 식별자와 제목으로 sync가 정확히 한 번 생성되는지 확인한다.
 
 **실제 token, cookie, session 값, private solution code와 문제 설명 전문은 screenshot, issue, fixture 또는 log에 남기지 않는다.**

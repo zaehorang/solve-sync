@@ -61,7 +61,7 @@ SWEA의 이동 문제 2072는 이 QA용이다. `docs/platforms/SWEA.md`의 route
 ### 1. 빌드를 ego에 올린다
 
 ```bash
-npm run -s ego:build            # build → ~/.solve-sync-ego/dist 복사 → BUILD_ID 기록
+npm run -s ego:build            # 항상 build → ~/.solve-sync-ego/dist 복사 → BUILD_ID 기록(빌드 입력 fingerprint 포함)
 ```
 
 ego 스니펫(Node 스크립트는 환경 변수를 받지 못하므로 값은 코드에 직접 쓴다). 확장 ID는 하드코딩하지 않고 설치 경로로 찾는다.
@@ -107,13 +107,23 @@ await send({ type: "settings:write", payload: { update: { ...update, autoSyncEna
 console.log(JSON.stringify(await readSettings()));
 ```
 
-```bash
-npm run -s ego:preflight -- --confirm --run $RUN --repository <repo> --branch <branch> --github-connected <github> --auto-sync <autoSync>
+**확장 자신의 token으로 대상 저장소에 접근되는지**도 확장 page에서 확인한다. 확장은 `.env`의 PAT가 아니라 자기 GitHub App token으로 commit하므로, App 설치 범위에 이 저장소가 없으면 제출해도 commit이 실패한다. 아래 두 호출(둘 다 commit을 만들지 않는다)이 성공하고 run branch가 목록에 보일 때만 `appAccess`가 `true`다.
+
+```js
+const repo = update.syncRepository;   // preflight 출력의 settingsUpdate.syncRepository
+const list = await send({ type: "github:branches:list", payload: { repository: repo } });
+const test = await send({ type: "github:connection:test", payload: { repository: repo, branchName: update.syncBranch.name } });
+console.log(JSON.stringify({ appAccess: list.ok === true && test.ok === true &&
+  list.data.some((b) => b.name === update.syncBranch.name) }));   // 실패하면 error.code만 출력한다
 ```
 
-통과해야 다음으로 간다. 확인은 지금 GitHub의 Verification Repository(표식 포함)와 run branch가 기준이다. 실패하면 설정을 지우고(`syncRepository`·`syncBranch`를 `null`) 멈춘다.
+```bash
+npm run -s ego:preflight -- --confirm --run $RUN --repository <repo> --branch <branch> --github-connected <github> --app-access <appAccess> --auto-sync <autoSync>
+```
 
-통과한 뒤에 `autoSyncEnabled: true`를 쓰고 `readSettings()`로 되읽어 **`--require-auto-sync`를 붙여 다시 확인한다.** 이 확인은 이후 **채점 제출을 누르기 직전마다**(재로드나 사람 인계 뒤 포함) 같은 방식으로 되읽어 다시 한다. 하나라도 틀리면(GitHub 연결 끊김, 저장소·branch 불일치, Auto Sync 꺼짐) 제출하지 않는다.
+`appAccess`가 `false`면 "App 설치 범위에 저장소가 없다 — 사람이 GitHub App 설치에 이 저장소를 추가해야 한다"로 멈추고 규칙 7처럼 사람에게 넘긴다. 통과해야 다음으로 간다. 확인은 지금 GitHub의 Verification Repository(표식 포함)와 run branch가 기준이다. 실패하면 설정을 지우고(`syncRepository`·`syncBranch`를 `null`) 멈춘다.
+
+통과한 뒤에 `autoSyncEnabled: true`를 쓰고 `readSettings()`로 되읽어 **`--require-auto-sync`를 붙여 다시 확인한다**(`--app-access`도 다시 확인해 넘긴다). 이 확인은 이후 **채점 제출을 누르기 직전마다**(재로드나 사람 인계 뒤 포함) 같은 방식으로 되읽어 다시 한다. 하나라도 틀리면(GitHub 연결 끊김, 저장소·branch 불일치, Auto Sync 꺼짐) 제출하지 않는다.
 
 ### 4. 로그인 확인
 
@@ -151,8 +161,8 @@ console.log({ language: live.language, localLines: local.split("\n").length, liv
 |---|---|---|
 | `accepted-primary` | Python 3로 기준 문제 Accepted. toast, Sync History `synced`, commit 1개 | `--stage accepted-primary --problem <기준> --lines <n> --code-hash <h>` |
 | `run` | **같은 문제**에서 Run(채점 없음). 새 toast·Sync History 항목·commit이 없다 | `--stage run --problem <기준>` |
-| `wrong` | 오답 제출 1회(채점 제출). 새 Sync History 항목·commit이 없다 | `--stage wrong --problem <기준>` |
-| `accepted-repeat` | **code를 그대로 두고** 두 번째 Accepted. commit 2개, revision 2 | `--stage accepted-repeat --problem <기준> --lines <n> --code-hash <h>` |
+| `wrong` | 오답 제출 1회(채점 제출). 새 toast·Sync History 항목·commit이 없다 | `--stage wrong --problem <기준>` |
+| `accepted-repeat` | **`wrong`에서 쓴 오답 code를 버리고 첫 정답 code(`accepted-primary`의 파일)를 그대로 복원해** 두 번째 Accepted. commit 2개, revision 2. judge가 첫 Accepted와 같은 code인지 대조한다 | `--stage accepted-repeat --problem <기준> --lines <n> --code-hash <h>` |
 | `accepted-java` | Java로 Accepted. 파일이 따로 생기고 revision 1 | `--stage accepted-java --problem <기준> --lines <n> --code-hash <h>` |
 | `accepted-cpp` | C++로 Accepted. 파일이 따로 생기고 revision 1 | `--stage accepted-cpp --problem <기준> --lines <n> --code-hash <h>` |
 | `accepted-moved` | 다른 문제로 이동해 Python 3 Accepted(SWEA는 그 문제의 예제로 dry-run). 현재 route의 문제로 revision 1 | `--stage accepted-moved --problem <이동> --primary-problem <기준> --lines <n> --code-hash <h>` |
@@ -173,6 +183,22 @@ console.log(fresh.map((e) => ({ status: e.status, platform: e.codingPlatform, er
 
 - Accepted 단계: `fresh` 중 이 플랫폼의 항목이 `syncing`을 벗어날 때까지(최대 3분) 기다린다. `synced` 하나여야 한다. 그 뒤 judge를 부른다.
 - `run`·`wrong` 단계: 몇 초(최대 30초) 기다린 뒤 `fresh`가 **비어 있어야 한다.** 항목이 생겼으면 상태와 관계없이 실패로 보고하고 멈춘다. judge도 부른다(commit 수는 GitHub이 말한다).
+
+**`run`·`wrong` 단계는 toast도 확인한다.** 공통 계약은 Run과 실패 제출이 새 toast를 만들지 않는다고 정한다. 확장 toast는 `#solve-sync-toast-root`의 open shadow root 안 `section.toast`이고 `data-state`가 Sync 상태(`syncing`·`synced`·`failed` 등)다. 어떤 상태든 **새 toast**가 있으면 실패다. 제출·Run 전에 기준을 잡고, 대기하는 동안 폴링해 일시적인 toast도 잡는다. 문구는 읽지 않고 `data-state`만 본다(페이지 안 글이 아니라 확장이 그리지만 규칙 8을 따른다).
+
+```js
+const toastState = () => page.evaluate(() =>
+  document.querySelector("#solve-sync-toast-root")?.shadowRoot?.querySelector("section.toast")?.dataset.state ?? null);
+const baseline = await toastState();                      // Run·제출 전에 한 번
+// ... Run 또는 채점 제출 ...
+const seenStates = new Set();
+for (let i = 0; i < 40; i += 1) {                         // 약 20초
+  const s = await toastState();
+  if (s !== null && s !== baseline) seenStates.add(s);
+  await page.waitForTimeout(500);
+}
+console.log({ baseline, newToastStates: [...seenStates] });   // 비어 있어야 한다
+```
 
 judge가 실패하면 규칙 1.
 
