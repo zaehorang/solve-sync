@@ -6,11 +6,13 @@
 - Platform E2E Driver([`drivers/`](../../e2e/drivers/))와 세 플랫폼이 함께 지키는 계약([`drivers/types.ts`](../../e2e/drivers/types.ts))
 - 캡처 도구([`capture/`](../../e2e/capture/)) — 플랫폼별 제출 driver, recorder, redaction
 - 실제 page에서 캡처한 sanitized DOM fixture와 검증용 풀이([`fixtures/`](../../e2e/fixtures/))
+- ego QA 도구([`ego/`](../../e2e/ego/)) — 빌드 복사, 사전 확인, 사후 판정 CLI. Playwright가 아니라 Node로 돈다. 판정 기댓값 표의 정본이다. 결정은 [ADR 0048](../adr/0048-ego-qa-for-live-submission-verification.md), 절차는 `/ego-qa` skill
 - 확장 로드, route 가로채기, 확장 page 메시징, Verification Profile, Verification Repository, 자격증명([`support/`](../../e2e/support/))
 
 ## Common changes
 - 새 Coding Platform 추가 → [`drivers/`](../../e2e/drivers/)에 driver 파일 하나를 만들고 [`drivers/index.ts`](../../e2e/drivers/index.ts)에 한 줄로 등록한다. 등록한 것만 spec이 돈다.
 - fixture 갱신 → `npm run e2e:capture`로 다시 캡처한다. 손으로 고치지 않는다. 실측이 아닌 fixture는 이 계층이 없애려는 문제 그 자체다.
+- ego QA의 단계나 기댓값을 바꿈 → [`ego/judge.ts`](../../e2e/ego/judge.ts)의 `EXPECTED_COMMITS`와 [`docs/E2E.md`](../E2E.md)의 단계별 기댓값 표, `/ego-qa` skill의 단계 표를 같은 PR에서 맞춘다. 세 곳이 갈라지면 에이전트가 표와 다른 것을 제출한다.
 - 계층을 추가하거나 실행 조건을 바꿈 → [`docs/E2E.md`](../E2E.md)의 해당 절과 CI job 배선을 함께 본다.
 
 ```bash
@@ -31,6 +33,9 @@ npm run build && npm run e2e
 - 주의: **제출 앞의 두 guard를 우회하지 않는다.** editor가 넣으려던 code를 실제로 들고 있는지 확인하는 것과, SWEA가 채점 제출 없이 먼저 실행해 예제와 대조하는 것이다. 둘 다 실제로 잘못된 제출을 여러 번 막았다.
 - Why: 제출은 되돌릴 수 없고 SWEA는 횟수 상한이 있다. 이 계층에서 되돌릴 수 없는 것은 제출뿐이라 guard도 거기에만 둔다.
 - 주의: **solution code는 editor DOM, 제출 결과 panel, hydration `<script>` 세 경로로 샌다.** 어느 것도 `<textarea>` 비우기로는 잡히지 않는다. 새 플랫폼을 추가하면 셋을 다시 확인한다. 저장 직전 검사는 마지막 문이지 첫 문이 아니다.
+
+- 주의: `e2e/ego/`의 CLI는 `node --import ./e2e/ego/register.mjs <파일>.ts`로 돈다. Node의 type stripping이 확장자 없는 상대 import를 풀지 못해 [`register.mjs`](../../e2e/ego/register.mjs)가 확장자를 붙인다. enum, namespace, parameter property처럼 type stripping이 지우지 못하는 문법을 이 폴더와 import하는 `src/shared` 파일에 쓰면 실행 때 깨진다(typecheck는 통과한다).
+- 주의: ego QA 스크립트는 code 원문, 문제 본문, token을 출력하지 않는다. 판정 실패 메시지에도 줄 수와 commit message(문제 제목·언어·revision)만 담는다. 출력을 늘릴 때 이 경계를 지킨다.
 
 ## Dependencies
 - imports: 확장은 `dist/`의 빌드 산출물을 load한다. 검증 보조용으로 `src/shared`의 policy·storage 값과 content의 Adapter helper·bridge protocol을 직접 import하는 곳이 있다. Playwright.

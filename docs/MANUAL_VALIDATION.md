@@ -41,7 +41,7 @@ npm run package:chrome
 | commit이 Solution File·Solution README·Solution Catalog를 함께 바꾸는지 | GitHub write |
 | 플랫폼 page의 selector가 아직 유효한지 | Contract Check |
 
-**여전히 사람이 해야 하는 것.** GitHub Device Flow 승인과 App 설치, Release ZIP packaging 확인(`npm run package:chrome`), 그리고 아래 절들의 UI 확인이다. 실제 Accepted 제출은 풀사이클 계층이 담당하지만 실행 승인은 사람이 한다.
+**여전히 사람이 해야 하는 것.** GitHub Device Flow 승인과 App 설치, Release ZIP packaging 확인(`npm run package:chrome`), 그리고 아래 절들의 UI 확인이다. 실제 Accepted 제출은 ego QA(D 계층, [ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md))가 담당하지만 실행 승인은 사람이 한다. ego를 쓸 수 없으면 아래 3번과 [검증 공통 계약](platforms/README.md#검증-공통-계약)의 골격을 사람이 직접 수행하고, 판정은 `npm run ego:judge`의 기댓값 표로 한다. 풀사이클(`e2e/full-cycle.spec.ts`)은 다음 PR에서 지운다.
 
 ## 2. Extension Load
 
@@ -125,4 +125,4 @@ Store에 올릴 최종 ZIP과 동일한 commit에서 만든 확장을 새 Verifi
 6. Options·Popup·Toast와 Chrome extension error에서 secret 노출, content script import error, 예상하지 못한 원격 코드 로드가 없는지 확인한다.
 7. Store Listing, [Store 제출 문안](STORE_SUBMISSION.md), [Privacy Policy](../PRIVACY.md), Dashboard Privacy 답변과 실제 동작을 대조한다. 테스트 결과와 남은 위험은 PR body에 남긴다.
 
-풀사이클 자동 검증은 실제 Accepted에서 GitHub commit까지의 경로를 확인하지만, Device Flow 최초 설치·재연결과 Dashboard 문안 대조는 사람이 이 절차로 확인한다.
+ego QA는 실제 Accepted에서 GitHub commit까지의 경로를 확인하지만, Device Flow 최초 설치·재연결과 Dashboard 문안 대조는 사람이 이 절차로 확인한다.

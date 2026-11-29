@@ -1,6 +1,6 @@
 ---
 name: e2e
-description: solve-sync e2e 검증을 상황에 맞게 고르고 준비물을 챙겨 실행한다. 환경 점검, Contract Check, 기본 e2e, 풀사이클 중 선택한다. "/e2e", "e2e 돌려줘", "e2e 환경 확인", "contract check" 같은 요청에 쓴다.
+description: solve-sync e2e 검증을 상황에 맞게 고르고 준비물을 챙겨 실행한다. 환경 점검, Contract Check, 기본 e2e, 풀사이클 중 선택하고, 실제 제출 검증(ego QA)은 /ego-qa skill로 안내한다. "/e2e", "e2e 돌려줘", "e2e 환경 확인", "contract check" 같은 요청에 쓴다.
 ---
 
 # e2e
@@ -18,7 +18,7 @@ e2e 계층마다 명령, 준비물, 위험이 다르다. 이 skill은 **선택 �
 | A. 환경 확인 | `check` | 환경 점검 | 새 worktree, 오랜만의 실행, 테스트가 이유 없이 멈추거나 건너뜀 |
 | | `contract` | Contract Check | 플랫폼 화면이 바뀐 것 같을 때, 감지 실패 제보 |
 | B. 실제 테스트 | `default` | 기본 e2e | PR 전, 감지·동기화 로직 변경, CI e2e 실패 재현 |
-| | `full-cycle` | 풀사이클 | 릴리스 직전, 제출·동기화 경로 대폭 변경 |
+| | `full-cycle` | 풀사이클 | **ego QA로 대체됐고 다음 PR에서 지운다.** 릴리스 직전 실제 제출 검증은 `/ego-qa`로 안내한다 |
 
 인자가 없으면 AskUserQuestion으로 그룹을 고르고 이어서 선택지를 고른다.
 
@@ -81,6 +81,8 @@ Sealed 계층만 secret 없이 돈다. GitHub write 계층은 `.env`가 있어�
 3. 실행 중 `[manualLogin] ... 세션이 없거나 만료됐다`가 나오면 쿠키가 만료된 것이다. 사용자에게 열린 창에서 직접 로그인하라고 알린다(최대 5분 대기, 로그인하면 자동으로 이어진다).
 
 ## 풀사이클 (`full-cycle`)
+
+**먼저 알린다: 실제 제출 검증(D 계층)은 ego QA로 옮겨 갔다**([ADR 0048](../../../docs/adr/0048-ego-qa-for-live-submission-verification.md)). 사용자가 풀사이클을 명시적으로 요청한 것이 아니면 `/ego-qa` skill을 쓰라고 안내하고 멈춘다. 이 절은 풀사이클 코드가 남아 있는 동안만 유효하다.
 
 **실제 계정으로 실제 채점 제출을 한다. 되돌릴 수 없고 SWEA는 문제당 제출 상한이 99회다.** 인자로 불러도 이 확인을 건너뛰지 않는다.
 

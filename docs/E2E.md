@@ -1,6 +1,6 @@
 # 검증 하네스
 
-> **Description**: Sealed E2E, GitHub write, Contract Check와 풀사이클을 실행하는 하네스다. 계층의 정의와 각 계층이 잡지 못하는 것은 [Coding Platform 연동 계약](platforms/README.md#검증-공통-계약)을 따른다.
+> **Description**: Sealed E2E, GitHub write, Contract Check, ego QA와 풀사이클을 실행하는 하네스다. 계층의 정의와 각 계층이 잡지 못하는 것은 [Coding Platform 연동 계약](platforms/README.md#검증-공통-계약)을 따른다.
 
 ## 왜 `src/` 밖인가
 
@@ -14,6 +14,7 @@ vite 진입점에 걸리지 않아 **확장 번들에 절대 포함되지 않는
 e2e/
 ├── capture/     # 캡처 도구. 플랫폼별 제출 driver, recorder, redaction
 ├── drivers/     # Platform E2E Driver. 플랫폼별 fixture, 기준 문제, 제출 조작
+├── ego/         # ego QA 도구. 빌드 복사, 사전 확인, 사후 판정(Node CLI)
 ├── fixtures/    # 실제 page에서 캡처한 sanitized DOM과 검증용 풀이
 └── support/     # 확장 로드, route 가로채기, 확장 page 메시징,
                  # Verification Profile, Verification Repository, 자격증명
@@ -119,7 +120,50 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 그 자유도가 판정 text까지 번지면 **우리가 상상한 DOM으로 우리 adapter를 검증하는 순환**이 되어 통과해도 아무것도 보장하지 않는다. 그래서 판정 text는 드라이버에 상수로 두되 [`support/capturedResult.ts`](../e2e/support/capturedResult.ts)가 그 값이 캡처에 실재하는지 재생 전에 확인한다. 플랫폼이 문구를 바꿔 새 캡처가 들어오면 이 확인이 먼저 깨진다.
 
+## ego QA
+
+**실제 계정으로 실제 채점 제출을 한다.** D 계층이다. Playwright 풀사이클을 대체하며([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)), 브라우저 조작은 QA 에이전트가, 사전 확인과 사후 판정은 스크립트가 한다. 절차는 `/ego-qa` skill([`.claude/skills/ego-qa/SKILL.md`](../.claude/skills/ego-qa/SKILL.md))이 정한다. **사용자가 플랫폼 하나 단위로 승인한 실행만 제출한다.**
+
+| 명령 | 하는 일 |
+|---|---|
+| `npm run -s ego:build` | build → `~/.solve-sync-ego/dist`로 mirror → `BUILD_ID` 기록 |
+| `npm run -s ego:preflight -- --platform <p> --loaded-build-id "<확장이 읽은 값>"` | Verification Repository와 로드된 빌드 확인 → run branch·nonce·상태 파일 생성. 실패하면 "제출하지 않는다" |
+| `npm run -s ego:preflight -- --confirm --run <id> --repository <o/n> --branch <b> --auto-sync <bool>` | 확장 설정을 되읽은 값이 이번 run과 같은지 확인 |
+| `npm run -s ego:judge -- --run <id> --stage <단계> --problem <id> --lines <n>` | run branch의 실제 상태를 단계별 기댓값과 대조 |
+| `npm run -s ego:judge -- --run <id> --cleanup` | run branch 삭제 |
+
+출력은 stdout의 JSON 한 줄(기계용)과 stderr의 요약(사람용)이다. code·문제 본문·token은 출력하지 않고 줄 수와 길이만 남긴다. 실행 상태는 `.local/ego-qa/<runId>.json`(추적하지 않는다)에 적힌다. 소스는 [`e2e/ego/`](../e2e/ego/)이고 Node가 `.ts`를 바로 돌린다([`register.mjs`](../e2e/ego/register.mjs)).
+
+### 단계별 기댓값
+
+판정은 단계마다 누적이다. 각 단계는 앞 단계의 commit을 그대로 포함한다. 표는 [`judge.ts`](../e2e/ego/judge.ts)의 `EXPECTED_COMMITS`가 정본이다.
+
+| 단계 | 공통 계약 | run branch의 commit | Solution Catalog revision |
+|---|---|---|---|
+| `accepted-primary` | 2 | 1 | Python 3 `#1` |
+| `run` | 3 | 1 (Run은 commit을 만들지 않는다) | 그대로 |
+| `wrong` | 4 | 1 (실패 제출은 commit을 만들지 않는다) | 그대로 |
+| `accepted-repeat` | 5 | 2 | Python 3 `#2` (같은 code를 다시 제출해도 새 Accepted다) |
+| `accepted-java` | 2, 6 | 3 | Java `#1`. 언어가 다르면 파일이 따로 생긴다 |
+| `accepted-cpp` | 2, 6 | 4 | C++ `#1` |
+| `accepted-moved` | 8 | 5 | 이동한 문제의 Python 3 `#1` |
+
+모든 commit에서 확인하는 것: message가 `buildGitHubCommitMessage`의 결과와 같다(revision 번호 포함), Solution File·Solution README·Solution Catalog를 함께 바꿨다(7), Solution File에 이번 실행의 nonce가 있다(6). 최신 Solution File의 줄 수는 제출한 code와 같아야 한다. LeetCode는 code가 background의 GraphQL 조회에서 와서 풀사이클도 줄 수를 단언하지 않았으므로 값만 남기고 판정은 깨지 않는다(`~`로 표시).
+
+### 승인과 순차
+
+제출은 되돌릴 수 없고 SWEA는 문제당 99회 상한이 있다. 서브에이전트는 사용자에게 물을 수 없으므로 메인 세션이 플랫폼, 문제, 채점 제출 상한(실행당 6회), SWEA의 현재 제출횟수를 보여 주고 승인을 받아 위임한다. 확장이 하나라 background, storage, Sync Branch를 공유하므로 플랫폼 사이는 순차다. 자세한 규칙은 skill에 있다.
+
+### 전제
+
+- ego-browser 0.6.3.17의 "solve-sync QA" profile에 `~/.solve-sync-ego/dist`가 unpacked로 설치돼 있고(설치는 사람이 한 번 한다), 네 플랫폼에 로그인돼 있고, GitHub App 연결이 돼 있다.
+- 확장의 GitHub App 설치 범위가 Verification Repository를 포함한다. 확장은 자기 App token으로 commit하므로 `.env`의 token과 별개다.
+- 스크립트는 `.env`의 `E2E_GITHUB_REPOSITORY`·`E2E_GITHUB_TOKEN`을 쓴다. 실행마다 `e2e/{uuid}` branch를 만들고 끝나면 지운다.
+- 끊긴 실행이 남긴 branch는 다음 사전 확인이 쓸어낸다. 나이 기준이 branch 끝 commit의 시각이므로, 실행을 오래 중단했다가 같은 branch로 이어가지 않는다.
+
 ## 풀사이클
+
+> **이 계층은 ego QA로 대체됐고 다음 PR([#125](https://github.com/zaehorang/solve-sync/issues/125))에서 지운다.** 그때까지 코드와 명령은 남아 있다. 릴리스 전 D 계층은 위 "ego QA"로 수행한다.
 
 **실제 계정으로 실제 채점 제출을 한다.** 되돌릴 수 없고 계정에 영구 기록이 남는다. SWEA는 문제당 제출 상한이 99회다.
 
