@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p e2e/tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run && npm run verify:repo",
     "build": "npm run build:extension && npm run build:content && npm run build:swea-bridge && npm run verify:build",
     "build:extension": "vite build",
     "build:content": "vite build --config vite.content.config.ts",
@@ -16,6 +16,7 @@
     "package:chrome": "npm run build && node scripts/package_chrome.mjs",
     "verify:build": "node scripts/verify_extension_build.mjs",
     "verify:docs": "node scripts/verify_doc_links.mjs",
+    "verify:repo": "node scripts/verify_repo_rules.mjs",
     "e2e": "playwright test",
     "e2e:check": "E2E_CHECK=1 playwright test e2e/check.spec.ts",
     "e2e:capture": "playwright test e2e/capture --headed",

@@ -15,7 +15,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 | 제품 정본 | [`docs/`](docs/README.md), [`CONTEXT.md`](CONTEXT.md) | PRD, ARCHITECTURE, ADR, 플랫폼 계약, 동작 명세, UI 규칙, 검증 절차, 배포·보안 문서, 코드 폴더별 module 문서(`docs/modules/`), 도메인 용어 |
 | 코드 | `src/`, `e2e/`, `scripts/`, `manifest.json`, `vite.*.ts` | 확장 소스, Playwright 검증, 빌드·검증 도구, CI secret gate(`scripts/secret_gate/`) |
 
-도구가 위치를 정하는 것은 그 자리에 둔다. `.claude/`는 Claude Code skill, `.github/`는 CI와 PR·Issue 템플릿이다. 개인 작업 계획과 메모는 `.local/`에 두며 추적하지 않는다. 코드 폴더 안에는 markdown을 두지 않는다. 배포 ZIP은 `dist/`만 담으므로 문서는 어디에 있어도 사용자에게 가지 않는다.
+도구가 위치를 정하는 것은 그 자리에 둔다. `.claude/`는 Claude Code skill, `.github/`는 CI와 PR·Issue 템플릿이다. 개인 작업 계획과 메모는 `.local/`에 두며 추적하지 않는다. 배포 ZIP은 `dist/`만 담으므로 문서는 어디에 있어도 사용자에게 가지 않는다.
 
 ## 무엇을 먼저 읽나
 
@@ -68,6 +68,14 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 - 외부 API error는 사용자에게 보여주기 전에 normalized error로 변환한다(`docs/ARCHITECTURE.md`).
 - `content_scripts` bundle은 classic script다. content entry와 SWEA MAIN world bridge build 결과에 static ESM `import`가 남지 않게 한다. `npm run build`가 검사한다.
 - `dist/`, `node_modules/`, coverage output, build artifact를 커밋하지 않는다. `.gitignore`가 1차로 막고, gate는 검사하지 않는다.
+
+## 강제 규칙
+
+아래 규칙은 장치가 검사한다. 장치의 에러 메시지를 따른다. 장치(`scripts/verify_repo_rules.mjs`)는 `src/`, `e2e/`, `scripts/`, `docs/`만 읽고 symlink는 따라가지 않는다. 최상위 검사 경로가 symlink여도, symlink로 건 폴더 안도 검사하지 않는다. 대상이 없는(끊어진) symlink는 sibling test·module 문서 같은 필수 파일로 치지 않지만, markdown 검사에서는 이름으로 잡는다. 규칙마다 실패해야 하는 입력은 `scripts/verify_repo_rules.test.mjs`에 있다.
+
+| 규칙 | 장치 | 증명 |
+|---|---|---|
+| 코드 폴더(`src/`, `e2e/`, `scripts/`) 안에 markdown(`.md`·`.markdown`, 대소문자 무관)을 두지 않는다. 대신 폴더 설명은 `docs/modules/<폴더>.md`에, 그 밖의 문서는 `docs/README.md`의 자리에 둔다. 예외는 `e2e/README.md` 하나다 | `scripts/verify_repo_rules.mjs` · `npm test` | `1c8a7cf`(#119) tree의 `src/*/AGENTS.md`·`e2e/AGENTS.md` 6건에서 실패. 테스트: 대문자 확장자·`.markdown`, 규칙 밖의 읽을 수 없는 폴더 |
 
 ## Commands
 저장소 루트에서 실행한다. CI가 같은 명령을 돌린다. Node 하한은 `package.json`의 `engines`가 정하고 `ci.yml`의 `node-version`이 그 하한으로 고정되어 있으므로, 하한을 올릴 때는 두 곳을 함께 바꾼다.

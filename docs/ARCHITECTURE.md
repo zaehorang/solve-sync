@@ -428,7 +428,7 @@ flowchart TB
   subgraph AUTO["자동 — 사람이 기억할 필요가 없다"]
     direction TB
     push["git push"] --> pr["Pull Request"] --> ci["CI"]
-    ci --> job1["전체 검증<br/>secret gate · 문서 링크<br/>typecheck · Vitest · build"]
+    ci --> job1["전체 검증<br/>secret gate · 문서 링크<br/>typecheck · Vitest · 저장소 규칙 · build"]
     ci --> job2["검증 하네스"]
     job2 --> A["A Sealed E2E"]
     job2 --> B["B GitHub write<br/>secret 없으면 스스로 skip"]

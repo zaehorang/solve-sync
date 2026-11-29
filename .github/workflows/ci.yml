@@ -65,7 +65,7 @@ jobs:
       - name: TypeScript typecheck
         run: npm run typecheck
 
-      - name: Vitest
+      - name: Vitest와 저장소 규칙
         run: npm test
 
       - name: Extension build
