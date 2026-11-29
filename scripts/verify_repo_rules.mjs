@@ -125,10 +125,69 @@ function codeFoldersWithoutModuleDoc({ files, fileSet, read }) {
   return problems;
 }
 
+// --- docs/adr/README.md 목록·번호 구멍·다음 번호가 실제 ADR 파일과 맞다 -----------
+
+function section(text, heading) {
+  const start = text.indexOf(`\n## ${heading}\n`);
+  if (start === -1) return "";
+  const rest = text.slice(start + heading.length + 5);
+  const end = rest.indexOf("\n## ");
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
+// 번호 재사용은 현재 트리만 보고 판정한다: 같은 번호의 ADR 파일이 둘이거나, 지금
+// "번호 구멍"에 적힌 번호의 파일이 있으면 실패다. 구멍 목록에서 번호를 지우고 다시
+// 쓰거나, 파일과 목록 행을 함께 지운 번호를 다시 쓰면 잡지 못한다(history를 보지 않는다).
+function adrIndexMismatches({ files, fileSet, read }) {
+  const adrFiles = files.filter((file) => /^docs\/adr\/\d{4}-.+\.md$/.test(file));
+  if (adrFiles.length === 0) return [];
+  const readmePath = "docs/adr/README.md";
+  if (!fileSet.has(readmePath)) return [`${readmePath}가 없다. 목록, 번호 구멍, 다음에 쓸 번호를 적는다.`];
+
+  const readme = read(readmePath);
+  const numberOf = (file) => file.slice("docs/adr/".length, "docs/adr/".length + 4);
+  const fileNumbers = adrFiles.map(numberOf);
+  // "목록" 행: | NNNN | [제목](NNNN-slug.md) | 상태 |
+  const rows = tableRows(section(readme, "목록"))
+    .filter(([number]) => /^\d{4}$/.test(number))
+    .map(([number, title = ""]) => ({ number, target: title.match(/\]\(([^)]+)\)/)?.[1] }));
+  const listed = new Set(rows.map((row) => row.number));
+  // 구멍은 "**0031, 0032, 0033 — ...**"처럼 굵은 글씨로 시작하는 줄에 적는다.
+  const holes = new Set(
+    [...section(readme, "번호 구멍").matchAll(/^\*\*(\d{4}(?:, \d{4})*)/gm)].flatMap((m) => m[1].split(", "))
+  );
+  const problems = [];
+
+  for (const number of new Set(fileNumbers)) {
+    const same = adrFiles.filter((file) => numberOf(file) === number);
+    if (same.length > 1) problems.push(`ADR ${number}이 ${same.length}개다(${same.join(", ")}). 번호는 재사용하지 않는다. 나중 것을 다음 번호로 옮긴다.`);
+    if (holes.has(number)) problems.push(`ADR ${number}은 지금 ${readmePath} "번호 구멍"에 적힌 번호다. 재사용하지 않고 다음 번호를 쓴다.`);
+    if (!listed.has(number)) problems.push(`ADR ${number}이 ${readmePath} "목록"에 없다. 같은 commit에서 행을 더한다.`);
+  }
+  for (const number of listed) {
+    if (!fileNumbers.includes(number)) problems.push(`${readmePath} "목록"의 ${number}에 해당하는 docs/adr/${number}-*.md가 없다. 행을 지우거나 "번호 구멍"으로 옮긴다.`);
+    const count = rows.filter((row) => row.number === number).length;
+    if (count > 1) problems.push(`${readmePath} "목록"에 ${number} 행이 ${count}개다. 하나만 남긴다.`);
+  }
+  for (const { number, target } of rows) {
+    if (!target) problems.push(`${readmePath} "목록"의 ${number} 행에 ADR 파일 링크가 없다. [제목](${number}-<slug>.md)로 쓴다.`);
+    else if (!target.startsWith(`${number}-`)) problems.push(`${readmePath} "목록"의 ${number} 행이 다른 번호의 파일 ${target}을 가리킨다. 행 번호와 링크한 파일 번호를 맞춘다.`);
+    else if (!fileSet.has(`docs/adr/${target}`)) problems.push(`${readmePath} "목록"의 ${number} 행이 없는 파일 ${target}을 가리킨다.`);
+  }
+
+  const used = [...fileNumbers, ...holes].map(Number);
+  const expected = String(Math.max(...used) + 1).padStart(4, "0");
+  const stated = readme.match(/다음에 쓸 번호는 (\d{4})/)?.[1];
+  if (stated !== expected) problems.push(`${readmePath}의 "다음에 쓸 번호는 ${stated ?? "?"}"를 ${expected}로 고친다(쓴 번호와 구멍 중 가장 큰 것 + 1).`);
+
+  return problems;
+}
+
 const CHECKS = [
   ["코드 폴더 안의 markdown", markdownInCodeFolders],
   ["sibling test", logicWithoutSiblingTest],
-  ["module 문서", codeFoldersWithoutModuleDoc]
+  ["module 문서", codeFoldersWithoutModuleDoc],
+  ["ADR 목록", adrIndexMismatches]
 ];
 
 export function findViolations(root) {

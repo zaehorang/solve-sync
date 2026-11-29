@@ -126,3 +126,57 @@ describe("module 문서", () => {
     expect(violations(root, rule)).toEqual([]);
   });
 });
+
+describe("ADR 목록", () => {
+  const rule = "ADR 목록";
+  const good = [
+    ["0001", "0001-a.md"],
+    ["0002", "0002-b.md"]
+  ];
+
+  function adrRepo({ rows = good, holes = [], next = "0003", eol = "\n" } = {}) {
+    const readme = [
+      "# ADR",
+      "",
+      `**다음에 쓸 번호는 ${next}이다.**`,
+      "",
+      "## 목록",
+      "",
+      "| # | 결정 | 상태 |",
+      "|---|---|---|",
+      ...rows.map(([number, file]) => `| ${number} | [제목](${file}) | Accepted |`),
+      "",
+      "## 번호 구멍",
+      "",
+      ...holes.map((hole) => `**${hole} — 폐기했다.**`),
+      ""
+    ].join(eol);
+    return repo({ "docs/adr/0001-a.md": "", "docs/adr/0002-b.md": "", "docs/adr/README.md": readme });
+  }
+
+  it("목록·구멍·다음 번호가 맞으면 통과한다", () => {
+    expect(violations(adrRepo(), rule)).toEqual([]);
+  });
+
+  it("CRLF로 저장한 README도 통과한다", () => {
+    expect(violations(adrRepo({ eol: "\r\n" }), rule)).toEqual([]);
+  });
+
+  it("행이 다른 번호의 파일을 가리키면 잡는다", () => {
+    const rows = [
+      ["0001", "0001-a.md"],
+      ["0002", "0001-a.md"]
+    ];
+    expect(violations(adrRepo({ rows }), rule)).toEqual([expect.stringContaining("0002 행이 다른 번호의 파일 0001-a.md")]);
+  });
+
+  it("같은 번호의 행이 둘이면 잡는다", () => {
+    expect(violations(adrRepo({ rows: [...good, ["0002", "0002-b.md"]] }), rule)).toEqual([
+      expect.stringContaining("0002 행이 2개다")
+    ]);
+  });
+
+  it("지금 번호 구멍에 적힌 번호를 다시 쓰면 잡는다", () => {
+    expect(violations(adrRepo({ holes: ["0002"] }), rule)).toEqual([expect.stringContaining("\"번호 구멍\"에 적힌 번호")]);
+  });
+});

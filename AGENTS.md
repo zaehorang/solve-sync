@@ -27,7 +27,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 
 ## Source of Truth
 - 제품 범위, 사용자 흐름, 성공 기준은 `docs/PRD.md`를 따른다.
-- 설계 결정과 tradeoff는 `docs/adr/`의 ADR 파일을 따른다. 목록과 다음에 쓸 번호는 `docs/adr/README.md`에 있다. ADR 번호는 재사용하지 않는다.
+- 설계 결정과 tradeoff는 `docs/adr/`의 ADR 파일을 따른다. 목록과 다음에 쓸 번호는 `docs/adr/README.md`에 있다.
 - 런타임 구조, 데이터 흐름, storage, messaging, error model은 `docs/ARCHITECTURE.md`를 따른다.
 - 코드 폴더별 소유 책임과 변경 절차는 `docs/modules/`를 따른다. 제품 규칙의 정본은 아니며 위 문서들을 링크한다.
 - Options, Popup, Toast UI와 문구/접근성 규칙은 `docs/UI_GUIDE.md`를 따른다.
@@ -78,6 +78,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 | 코드 폴더(`src/`, `e2e/`, `scripts/`) 안에 markdown(`.md`·`.markdown`, 대소문자 무관)을 두지 않는다. 대신 폴더 설명은 `docs/modules/<폴더>.md`에, 그 밖의 문서는 `docs/README.md`의 자리에 둔다. 예외는 `e2e/README.md` 하나다 | `scripts/verify_repo_rules.mjs` · `npm test` | `1c8a7cf`(#119) tree의 `src/*/AGENTS.md`·`e2e/AGENTS.md` 6건에서 실패. 테스트: 대문자 확장자·`.markdown`, 규칙 밖의 읽을 수 없는 폴더 |
 | `src/shared`·`src/background`의 로직 파일에 테스트 없이 두지 않는다. 대신 같은 디렉터리에 `<모듈>.test.ts`를 둔다 | `scripts/verify_repo_rules.mjs` · `npm test` | `9ef8d90`(#28) tree의 `languageRegistry.ts`·`githubAppConfig.ts`에서 실패(#30이 메웠다). 테스트: sibling 없는 로직 파일 |
 | 코드 폴더(`src/` 바로 아래 폴더, `e2e`)를 module 문서 없이 두지 않는다. 대신 `docs/modules/<폴더>.md`와 `docs/modules/README.md` 표의 행을 같은 PR에서 더한다 | `scripts/verify_repo_rules.mjs` · `npm test` | 재현: #71(`c365716`)이 `e2e/`를 module 문서 없이 더한 상태(HEAD에서 `e2e.md`와 표 행 제거)에서 실패. 테스트: 표 칸 공백 차이 |
+| ADR 번호를 재사용하거나 `docs/adr/README.md`의 목록·다음 번호를 빼먹지 않는다. 대신 새 ADR과 같은 commit에서 목록 행(같은 번호의 파일을 한 번만 링크)과 "다음에 쓸 번호"를 갱신하고, 폐기한 번호는 "번호 구멍"에 적는다 | `scripts/verify_repo_rules.mjs` · `npm test`. 재사용은 현재 트리만 본다: 같은 번호의 파일 둘, 지금 "번호 구멍"에 적힌 번호의 파일. 구멍 목록에서 번호를 지우고 다시 쓰거나, 파일과 행을 함께 지운 번호를 다시 쓰면 잡지 못한다 | `9ef8d90`(#28) tree(목록이 없어 #30이 메웠다)에서 실패. 재현: HEAD에 `0048`을 목록 없이, 구멍 번호 `0031`을 재사용해 더하면 4건으로 실패. 테스트: 다른 번호의 파일을 가리키는 행, 중복 행, CRLF README, 구멍 번호 재사용 |
 
 ## Commands
 저장소 루트에서 실행한다. CI가 같은 명령을 돌린다. Node 하한은 `package.json`의 `engines`가 정하고 `ci.yml`의 `node-version`이 그 하한으로 고정되어 있으므로, 하한을 올릴 때는 두 곳을 함께 바꾼다.
