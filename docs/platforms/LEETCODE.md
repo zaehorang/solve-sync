@@ -6,7 +6,7 @@
 
 ## Route와 Accepted 감지
 
-> **관찰 강도: 실증 2026-08-25.** 기준 문제로 정답·오답을 실제 제출해 캡처했다. 근거는 [`e2e/fixtures/leetcode/`](../../e2e/fixtures/leetcode/)의 `accepted.json`·`rejected.json`이다. 결과 panel이 두 번째 제출에서 재사용되는지는 아직 확인하지 않았다 — 이번 캡처는 정답·오답 각 1회씩이다.
+> **관찰 강도: 실증 2026-08-25.** 기준 문제로 정답·오답을 실제 제출해 캡처했다. 근거는 [`e2e/fixtures/leetcode/`](../../e2e/fixtures/leetcode/)의 `accepted.json`·`rejected.json`이다. 이 캡처는 정답·오답 각 1회씩이라 결과 panel이 두 번째 제출에서 재사용되는지는 보지 못했다. **2026-11-30 ego QA(run `leetcode-202611300149-133d`)가 오답 결과에서 두 번째 Accepted로 넘어갈 때 확인했다(첫 Accepted → 오답 → 두 번째 Accepted 순서이고, 첫 Accepted를 닫고 곧바로 다시 Accepted를 만드는 경우는 보지 않았다).** 결과 `h3` node는 새로 만들어지고, 그 바깥 panel container와 결과 탭 제목 node는 재사용된다(탭 제목 text가 제자리에서 바뀐다). 이 상태에서도 확장은 두 번째 Accepted를 감지했다. Wrong Answer 화면에는 `data-e2e-locator="submission-result"`가 없고 결과는 `h3`와 탭 제목에만 있다.
 
 ### 실증된 판정 전이
 
@@ -108,6 +108,8 @@ Vitest에서 다음을 검증한다.
 `e2e/full-cycle.spec.ts`가 실제 제출 → GraphQL source 조회 → 실제 commit을 실증한다(2026-08-26). commit된 code에 실행마다 붙는 nonce가 들어 있어 stale Accepted 재사용이면 그 자리에서 드러난다.
 
 **GitHub write 계층은 이 플랫폼을 돌지 않는다.** code도 제목도 background가 GraphQL로 조회하고 그 조회에는 플랫폼 로그인 세션과 실제 제출 기록이 필요해, 합성 payload로는 `leetcode_fetch_failed`로 끝난다(2026-08-25 실측). 그 경로는 풀사이클이 실증한다.
+
+**ego QA 실측(2026-11-30, run `leetcode-202611300149-133d`, BUILD_ID `a7ef1d5 src=c6055ce486bc`): 부분 실증이었다.** 실제 제출 → GraphQL source 조회 → 확장의 GitHub App token commit이 Python3 rev 1·rev 2와 Java rev 1에서 통과했다(nonce·hash·줄 수 일치). 이어서 Java commit 약 45초 뒤의 C++ Accepted는 감지됐지만 ref update가 non-fast-forward로 거절돼 `github_conflict_failed`가 됐고 commit되지 않았다. 원인으로 의심한 branch ref 응답의 브라우저 HTTP cache는 [ARCHITECTURE](../ARCHITECTURE.md)의 `no-store` 규칙으로 막았지만 가설이다. 그 수정 뒤의 LeetCode 재실행은 아직 하지 않았다.
 ## 수동 검증
 
 [공통 수동 검증 골격](README.md#검증-공통-계약)을 먼저 실행하고 다음을 추가로 확인한다.

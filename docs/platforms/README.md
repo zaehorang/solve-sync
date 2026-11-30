@@ -49,7 +49,7 @@ LeetCode만 선별 단계가 하나 더 있다. 문제 page에 `Accepted Submiss
 
 **Programmers — presentation 상태기계, 상태를 저장한다.** 등록한 presentation root의 상태를 `inactive`와 `acceptedVisible`로 기억하고 `inactive → acceptedVisible` 전이에서만 signal을 만든다. 닫히면 `inactive`로 돌아가 re-arm한다.
 
-이 차이의 원인은 **Programmers가 같은 result modal node를 재사용한다**는 관찰이다. node가 재사용되면 두 번째 Accepted에서 새 node 추가가 없을 수 있고, mutation 기반 판정은 그 순간 감지를 통째로 놓친다. 상태를 드는 쪽이 더 정교해서가 아니라, 안 들어도 되면 안 드는 편이 stale 판정 위험이 없어서 낫다.
+이 차이의 원인은 **Programmers가 같은 result modal의 `#modal-dialog` root를 재사용한다**는 관찰이다(안쪽 `.modal-dialog` 이하는 새 node이고, 오답 결과에서 두 번째 Accepted로 넘어갈 때를 2026-11-30에 실측했다. [PROGRAMMERS](PROGRAMMERS.md)). node가 재사용되면 두 번째 Accepted에서 새 node 추가가 없을 수 있고, mutation 기반 판정은 그 순간 감지를 통째로 놓친다. 상태를 드는 쪽이 더 정교해서가 아니라, 안 들어도 되면 안 드는 편이 stale 판정 위험이 없어서 낫다.
 
 ### 층 3 — signal 직후 code를 어디서 가져오는가
 
@@ -179,7 +179,7 @@ A와 B는 자격증명 유무로 갈린다. A는 secret이 없어 fork PR에서�
 | 바뀐 것 | 잡는 계층 |
 |---|---|
 | 문제 페이지·editor·언어 표시(제출 전 화면) | C Contract Check |
-| 채점 결과 화면(Accepted 표시) | D ego QA만. A는 옛 캡처를 재생하므로 못 잡는다 |
+| 채점 결과 화면(Accepted 표시) | D ego QA만. A는 옛 캡처를 재생하므로 못 잡는다. 2026-11-30 ego QA에서 세 플랫폼 모두 실제 결과 화면의 Accepted가 감지됐고(LeetCode 4, Programmers 5, SWEA 5회), Run과 실패 제출에서는 새 toast·Sync History 항목이 없었다 |
 | 감지 코드의 회귀 | A Sealed E2E |
 | GitHub commit 경로 | B GitHub write. LeetCode는 B가 돌지 않아 D만 잡는다 |
 
