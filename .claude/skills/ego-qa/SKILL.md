@@ -224,7 +224,7 @@ rm -rf .local/ego-qa/$RUN-code                   # 제출용 code 파일. 보고
 
 끝에 `task.finish({ keep: [] })`로 TaskSpace를 닫는다. 사람 인계(`handOff`)로 멈춘 경우에는 닫지 않는다.
 
-**Accepted 사이 간격.** 2026-11-30 첫 실행에서 LeetCode는 같은 run branch에 commit한 지 약 45초 뒤의 다음 Accepted가 `github_conflict_failed`로 끝났다. 원인 가설과 `no-store` 규칙은 [ARCHITECTURE](../../../docs/ARCHITECTURE.md)를 따른다. 그 실행 뒤 Programmers·SWEA는 앞 Accepted가 synced된 시각부터 65초 이상 기다려 돌렸고 8회 모두 synced였다. 이는 A2 당시 실행 조건일 뿐 후속 QA 전체의 규칙이 아니다. A2.5 재실행(LeetCode, run `leetcode-202611300512-1d71`)은 간격 없이(앞 synced 뒤 21~24초) Accepted 5회를 모두 synced로 돌렸고 non-fast-forward는 재발하지 않았다. `no-store` 없는 비교군이 없어 원인 확정은 아니다.
+**Accepted 사이 간격.** 2026-11-30 첫 실행에서 LeetCode는 같은 run branch에 commit한 지 약 45초 뒤의 다음 Accepted가 `github_conflict_failed`로 끝났다. 원인 가설과 `no-store` 규칙은 [ARCHITECTURE](../../../docs/ARCHITECTURE.md)를 따른다. 그 실행 뒤 Programmers·SWEA는 앞 Accepted가 synced된 시각부터 65초 이상 기다려 돌렸고 8회 모두 synced였다. 이는 A2 당시 실행 조건일 뿐 후속 QA 전체의 규칙이 아니다. A2.5 재실행(LeetCode, run `leetcode-202611300512-1d71`)에서 Java·C++·이동 문제 Accepted 3회는 앞 Accepted의 synced를 관찰한 뒤 21~24초 만에(제출 시각끼리는 약 32~34초 간격) 이어서 제출했고, 그 3회를 포함한 Accepted 5회가 모두 synced였다. 나머지 둘은 Run·오답 제출을 거쳐 간격이 길었다(두 번째 Accepted는 앞 synced 관찰 뒤 124.9초). non-fast-forward는 재발하지 않았다. `no-store` 없는 비교군이 없어 원인 확정은 아니다.
 
 ## 조작 기록
 
@@ -234,7 +234,7 @@ page 조작은 [`pageOps.ts`](../../../e2e/ego/pageOps.ts)가 2026-11-30 A2의 �
 
 | 플랫폼 | 사실 |
 |---|---|
-| leetcode | Run·제출을 연달아 누르면 결과 대신 "You are submitting too frequently" 문구가 뜰 수 있다(2026-11-30 실측: Run 직후 Run. A2.5 재실행에서는 Accepted 9초 뒤 Run, 약 21~24초 간격 제출에서 뜨지 않았다). `runCode`는 `rateLimited`, `submitForGrading`의 receipt는 `verdict: "rate-limited"`로 알리고 `submitForGrading`은 그 문구가 떠 있으면 누르지 않는다. 시간을 두고 page를 다시 연다 |
+| leetcode | Run을 연달아 누르면(채점 제출에도 같은 제한이 걸리는지는 재지 않았다) 결과 대신 "You are submitting too frequently" 문구가 뜰 수 있다(2026-11-30 실측: Run 직후 Run. A2.5 재실행에서는 실행 내내 뜨지 않았다. Accepted 9초 뒤 Run, 앞 synced 관찰 뒤 21~24초(제출 시각끼리 약 32~34초)에 낸 연속 제출 3회 모두 정상이었다). `runCode`는 `rateLimited`, `submitForGrading`의 receipt는 `verdict: "rate-limited"`로 알리고 `submitForGrading`은 그 문구가 떠 있으면 누르지 않는다. 시간을 두고 page를 다시 연다 |
 | programmers | 확장은 `textarea#code`에서 code를 읽는다. CodeMirror에 `setValue`한 뒤 이 textarea는 바로 따라오지 않고 `코드 실행`을 누르면 맞춰진다(2026-11-30 실측). 그래서 (a)에서 `runCode`를 한 번 하고, `submitForGrading`은 textarea가 허가한 code와 다르면 누르지 않는다 |
 | swea | 결과 popup 확인 직후 다른 문제로 goto하면 `net::ERR_ABORTED`가 날 수 있다. `openProblem`이 한 번 다시 시도한다. popup 셋(채점 확인, 언어 변경, 결과)은 같은 `.popup_layer.show .btn_blue`를 갖는다. 함수마다 text로 자기 popup을 가려 표식을 달고 그것만 누른다. 채점 확인은 `submitForGrading`만 누른다 |
 
