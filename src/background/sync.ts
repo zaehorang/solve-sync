@@ -38,12 +38,13 @@ import {
 } from "./storage";
 import {
   buildGitHubCommitMessage,
+  type BranchSnapshot,
   type CommitConflictRetryContext,
   type CommitGitDataInput,
   type CommitGitDataPayload,
   type CommitGitDataResult,
   type ReadBranchHeadInput,
-  type ReadTextFileInput
+  type ReadBranchSnapshotInput
 } from "./client/github";
 import type { LatestAcceptedSubmissionResult } from "./client/leetcode";
 import {
@@ -79,11 +80,12 @@ export interface SyncLeetCodeClient {
 export interface SyncGitHubClient {
   commitFiles(input: CommitGitDataInput): Promise<CommitGitDataResult>;
   /**
-   * projection 파일을 다시 만들려면 기존 내용을 읽어야 한다. optional로 두면
-   * 읽기를 못 하는 client가 주입됐을 때 "바꿀 게 없다"와 구분되지 않으므로
-   * 필수 method로 요구한다.
+   * projection 파일을 다시 만들려면 기존 내용을 읽어야 한다. 읽기와 commit의 parent가 같은
+   * branch 상태여야 다른 writer의 Catalog 항목과 README 수동 내용을 덮지 않으므로, 파일마다
+   * branch를 읽지 않고 한 snapshot에서 읽는다. optional로 두면 읽기를 못 하는 client가
+   * 주입됐을 때 "바꿀 게 없다"와 구분되지 않으므로 필수 method로 요구한다.
    */
-  readTextFile(input: ReadTextFileInput): Promise<string | null>;
+  readBranchSnapshot(input: ReadBranchSnapshotInput): Promise<BranchSnapshot>;
   /** Catalog가 이미 반영을 보여줘 commit을 건너뛸 때 processed 기록에 남길 head를 읽는다. */
   readBranchHead(input: ReadBranchHeadInput): Promise<SyncBranch>;
 }
@@ -358,9 +360,11 @@ export function createSyncOrchestrator(
 
       const github = options.githubClientFactory();
       let payload: CommitGitDataPayload | null;
+      let base: BranchSnapshot;
 
       try {
-        payload = await buildCommitPayloadFromRepository(github, prepared, now());
+        base = await readPreparedSnapshot(github, prepared);
+        payload = await buildCommitPayloadFromSnapshot(base, prepared, now());
       } catch (error) {
         const normalized = normalizeError(error);
         const syncHistoryEntry = makeSyncHistoryEntry({
@@ -382,7 +386,7 @@ export function createSyncOrchestrator(
         return recordAndBroadcast(syncHistoryEntry, target);
       }
 
-      const result = await commitPreparedPayload(github, prepared, payload, now());
+      const result = await commitPreparedPayload(github, prepared, payload, now(), base);
       const syncedAt = now();
       await options.storage.markSyncDeduplicationKeyProcessed(
         prepared.syncDeduplicationKey,
@@ -655,19 +659,27 @@ export function createSyncOrchestrator(
     syncBranch: SyncBranch
   ): Promise<RepositoryCleanupResult> {
     const github = options.githubClientFactory();
-    const buildFiles = async () =>
-      buildRepositoryCleanupFiles(
-        (path) => readRepositoryFile(github, syncRepository, syncBranch, path),
-        CODING_PLATFORMS
-      );
+    // 파일을 읽은 branch 상태를 commit의 parent로 쓴다. 그 사이 head가 움직이면 conflict로
+    // 끝나고 아래에서 새 snapshot으로 다시 계산한다.
+    const buildFiles = async () => {
+      const base = await github.readBranchSnapshot({
+        owner: syncRepository.owner,
+        name: syncRepository.name,
+        repository: syncRepository,
+        branchName: syncBranch.name
+      });
+      const files = await buildRepositoryCleanupFiles(base.readTextFile, CODING_PLATFORMS);
 
-    const files = await buildFiles();
+      return { base, files };
+    };
+
+    const { base, files } = await buildFiles();
     if (files.length === 0) {
       return { kind: "no_changes" };
     }
 
     try {
-      return await commitRepositoryCleanup(github, syncRepository, syncBranch, files);
+      return await commitRepositoryCleanup(github, syncRepository, syncBranch, files, base);
     } catch (error) {
       if (normalizeError(error).code !== "github_conflict_failed") {
         throw error;
@@ -676,12 +688,18 @@ export function createSyncOrchestrator(
 
     // 다른 commit이 먼저 branch에 올라갔다. 최신 상태로 다시 계산한다. 그 사이
     // 같은 정리가 이미 반영됐다면 파일 변경이 없는 commit을 만들지 않는다.
-    const retryFiles = await buildFiles();
-    if (retryFiles.length === 0) {
+    const retry = await buildFiles();
+    if (retry.files.length === 0) {
       return { kind: "no_changes" };
     }
 
-    return commitRepositoryCleanup(github, syncRepository, syncBranch, retryFiles);
+    return commitRepositoryCleanup(
+      github,
+      syncRepository,
+      syncBranch,
+      retry.files,
+      retry.base
+    );
   }
 
   async function commitPrepared(
@@ -689,9 +707,10 @@ export function createSyncOrchestrator(
     prepared: PreparedCommit,
     syncedAt: IsoDateString
   ): Promise<SyncCommitResult> {
-    const payload = await buildCommitPayloadFromRepository(github, prepared, syncedAt);
+    const base = await readPreparedSnapshot(github, prepared);
+    const payload = await buildCommitPayloadFromSnapshot(base, prepared, syncedAt);
 
-    return commitPreparedPayload(github, prepared, payload, syncedAt);
+    return commitPreparedPayload(github, prepared, payload, syncedAt, base);
   }
 
   /** `payload`가 `null`이면 이미 반영된 Accepted라 commit 대신 branch head만 읽는다. */
@@ -699,7 +718,8 @@ export function createSyncOrchestrator(
     github: SyncGitHubClient,
     prepared: PreparedCommit,
     payload: CommitGitDataPayload | null,
-    syncedAt: IsoDateString
+    syncedAt: IsoDateString,
+    base: BranchSnapshot
   ): Promise<SyncCommitResult> {
     if (payload === null) {
       const branch = await github.readBranchHead({
@@ -722,6 +742,7 @@ export function createSyncOrchestrator(
       name: prepared.syncRepository.name,
       repository: prepared.syncRepository,
       branchName: prepared.syncBranch.name,
+      base,
       files: payload.files,
       message: payload.message,
       onConflict: async (context) =>
@@ -729,14 +750,26 @@ export function createSyncOrchestrator(
     });
   }
 
-  async function buildCommitPayloadFromRepository(
+  async function readPreparedSnapshot(
     github: SyncGitHubClient,
+    prepared: PreparedCommit
+  ): Promise<BranchSnapshot> {
+    return github.readBranchSnapshot({
+      owner: prepared.syncRepository.owner,
+      name: prepared.syncRepository.name,
+      repository: prepared.syncRepository,
+      branchName: prepared.syncBranch.name
+    });
+  }
+
+  async function buildCommitPayloadFromSnapshot(
+    snapshot: BranchSnapshot,
     prepared: PreparedCommit,
     syncedAt: IsoDateString
   ): Promise<CommitGitDataPayload | null> {
     const [existingSolutionCatalogText, existingReadmeText] = await Promise.all([
-      readRepositoryTextFile(github, prepared, prepared.solutionCatalogPath),
-      readRepositoryTextFile(github, prepared, prepared.solutionReadmePath)
+      snapshot.readTextFile(prepared.solutionCatalogPath),
+      snapshot.readTextFile(prepared.solutionReadmePath)
     ]);
 
     return buildCommitPayload({
@@ -886,9 +919,11 @@ async function commitRepositoryCleanup(
   github: SyncGitHubClient,
   syncRepository: SyncRepository,
   syncBranch: SyncBranch,
-  files: Array<{ path: string; content: string }>
+  files: Array<{ path: string; content: string }>,
+  base: BranchSnapshot
 ): Promise<RepositoryCleanupResult> {
   const result = await github.commitFiles({
+    base,
     owner: syncRepository.owner,
     name: syncRepository.name,
     repository: syncRepository,
@@ -989,35 +1024,6 @@ function retryBundleToPreparedCommit(retryBundle: RetryBundle): PreparedCommit {
     solutionReadmePath: retryBundle.solutionReadmePath,
     solutionCatalogPath: retryBundle.solutionCatalogPath
   };
-}
-
-async function readRepositoryTextFile(
-  github: SyncGitHubClient,
-  prepared: PreparedCommit,
-  path: string
-): Promise<string | null> {
-  return github.readTextFile({
-    owner: prepared.syncRepository.owner,
-    name: prepared.syncRepository.name,
-    repository: prepared.syncRepository,
-    branchName: prepared.syncBranch.name,
-    path
-  });
-}
-
-async function readRepositoryFile(
-  github: SyncGitHubClient,
-  syncRepository: SyncRepository,
-  syncBranch: SyncBranch,
-  path: string
-): Promise<string | null> {
-  return github.readTextFile({
-    owner: syncRepository.owner,
-    name: syncRepository.name,
-    repository: syncRepository,
-    branchName: syncBranch.name,
-    path
-  });
 }
 
 /**

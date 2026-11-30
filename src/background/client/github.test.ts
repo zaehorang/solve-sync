@@ -8,6 +8,14 @@ import {
 import type { GitTreeFile } from "../../shared/githubTree";
 
 const ACCESS_TOKEN = "test-access-token-placeholder";
+const syncRepositoryFixture = {
+  owner: "octo",
+  name: "algorithms",
+  fullName: "octo/algorithms",
+  defaultBranch: "main",
+  private: true,
+  htmlUrl: "https://github.com/octo/algorithms"
+};
 
 describe("GitHub background client", () => {
   afterEach(() => {
@@ -352,13 +360,14 @@ describe("GitHub background client", () => {
     expect(inits.map((init) => init?.cache)).toEqual(Array(8).fill("no-store"));
   });
 
-  it("reads the new head on a conflict retry even when GitHub allows caching the ref for 60 seconds", async () => {
+  it("re-reads the new head on a conflict retry even when GitHub allows caching the ref for 60 seconds", async () => {
     // GitHub GET 응답의 `Cache-Control: private, max-age=60`을 지키는 브라우저 HTTP cache 모사.
     // `cache: "no-store"` 요청만 cache를 건너뛴다.
     const cache = new Map<string, string>();
     let currentHead = "head-1";
     const patchedParents: string[][] = [];
     let patchCount = 0;
+    let latestBaseSeenByRetry = "";
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       const method = init?.method ?? "GET";
@@ -416,21 +425,68 @@ describe("GitHub background client", () => {
     }) as unknown as GitHubFetch;
     const client = makeClient(fetchImpl);
 
-    // 첫 Sync가 head-1을 읽어 cache에 남긴다. 그 사이 다른 Sync가 head를 옮겼다.
-    await client.readBranchHead({ owner: "octo", name: "algorithms", branchName: "main" });
+    // 첫 Sync가 head-1을 읽어 cache에 남긴다. 그 사이 다른 writer가 head를 옮겼다.
+    const snapshot = await client.readBranchSnapshot({
+      owner: "octo",
+      name: "algorithms",
+      repository: syncRepositoryFixture,
+      branchName: "main"
+    });
     currentHead = "head-2";
+    const onConflict = vi.fn(async (context: { baseCommitSha: string }) => {
+      latestBaseSeenByRetry = context.baseCommitSha;
+
+      return { files: [{ path: "leetcode/README.md", content: "# retried\n" }], message: "retry" };
+    });
 
     const result = await client.commitFiles({
       owner: "octo",
       name: "algorithms",
       branchName: "main",
       message: "solve: leetcode 0001 two sum in cpp",
-      files: [{ path: "leetcode/README.md", content: "# README\n" }]
+      files: [{ path: "leetcode/README.md", content: "# README\n" }],
+      base: snapshot,
+      onConflict
     });
 
-    expect(patchedParents).toEqual([["head-2"]]);
-    expect(patchCount).toBe(1);
+    // 첫 PATCH는 snapshot의 head-1을 parent로 써서 422가 되고, 재시도는 새 head를 parent로 쓴다.
+    expect(patchedParents).toEqual([["head-1"], ["head-2"]]);
+    expect(patchCount).toBe(2);
+    expect(onConflict).toHaveBeenCalledTimes(1);
+    expect(latestBaseSeenByRetry).toBe("head-2");
     expect(result.branch.sha).toBe("new-commit-sha");
+  });
+
+  it("uses the snapshot commit as the parent without reading the branch again", async () => {
+    const fetchImpl = mockFetch(
+      jsonResponse(refResponse("refs/heads/main", "head-1")),
+      jsonResponse(commitResponse("head-1", "head-1-tree")),
+      jsonResponse(treeResponse("head-1-tree")),
+      jsonResponse({ sha: "blob-sha" }, 201),
+      jsonResponse({ sha: "tree-sha" }, 201),
+      jsonResponse(commitResponse("commit-sha", "tree-sha"), 201),
+      jsonResponse(refResponse("refs/heads/main", "commit-sha"))
+    );
+    const client = makeClient(fetchImpl);
+    const snapshot = await client.readBranchSnapshot({
+      owner: "octo",
+      name: "algorithms",
+      repository: syncRepositoryFixture,
+      branchName: "main"
+    });
+
+    await client.commitFiles({
+      owner: "octo",
+      name: "algorithms",
+      branchName: "main",
+      message: "solve: leetcode 0001 two sum in cpp",
+      files: [{ path: "leetcode/README.md", content: "# README\n" }],
+      base: snapshot
+    });
+
+    expect(requestPaths(fetchImpl).filter((path) => path.includes("/git/ref/"))).toHaveLength(1);
+    expect(requestBody(fetchImpl, 5)).toMatchObject({ parents: ["head-1"], tree: "tree-sha" });
+    expect(requestBody(fetchImpl, 4)).toMatchObject({ base_tree: "head-1-tree" });
   });
 
   it("normalizes branch protected, rate limited, and auth failures", async () => {

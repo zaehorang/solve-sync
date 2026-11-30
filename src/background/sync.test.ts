@@ -19,10 +19,12 @@ import type {
 } from "../shared/types";
 import type { LatestAcceptedSubmissionResult } from "./client/leetcode";
 import type {
+  BranchSnapshot,
   CommitGitDataInput,
   CommitGitDataResult,
-  ReadTextFileInput
+  ReadBranchSnapshotInput
 } from "./client/github";
+import { GitHubClient, type GitHubFetch } from "./client/github";
 import {
   createSyncOrchestrator,
   type GitHubClientFactory,
@@ -170,6 +172,61 @@ describe("background sync orchestrator", () => {
         }
       ]
     });
+  });
+
+  it("does not overwrite another writer's Catalog entry and README text that landed after the first read", async () => {
+    const gitHub = createInMemoryGitHub();
+    const harness = makeHarness({
+      githubClientFactory: () =>
+        new GitHubClient({
+          credentialProvider: { getAccessToken: async () => "test-access-token" },
+          fetchImpl: gitHub.fetch
+        })
+    });
+    await harness.saveSettings();
+    harness.leetcode.fetchProblemMetadata.mockResolvedValue(problem);
+    harness.leetcode.fetchLatestAcceptedSubmission.mockResolvedValue(
+      syncableAcceptedSubmission()
+    );
+    const manualLine = "다른 기기에서 적은 수동 메모";
+    // sync가 branch ref를 처음 읽은 직후, 다른 writer가 Python 항목과 README 수동 줄을 올린다.
+    gitHub.afterFirstRefRead = () => {
+      const catalog = mergeSolutionCatalogEntry(
+        createEmptySolutionCatalog(),
+        {
+          ...problem,
+          acceptedSourceId: "other-writer-source",
+          language: "python3"
+        },
+        "leetcode/python/0001_two_sum.py",
+        "2026-01-01T00:00:00.000Z",
+        expectedAcceptedDate
+      );
+
+      gitHub.commit({
+        "leetcode/.leetcode-sync/index.json": JSON.stringify(catalog),
+        "leetcode/README.md": mergeReadmeManagedBlock(
+          `# LeetCode\n\n${manualLine}\n`,
+          renderManagedReadmeTable(catalog, "leetcode"),
+          "leetcode"
+        ),
+        "leetcode/python/0001_two_sum.py": "class Solution: ..."
+      });
+    };
+
+    await harness.sync.handleAcceptedDetected(makeAcceptedDetected());
+
+    const catalog = parseSolutionCatalogJson(
+      gitHub.readHead("leetcode/.leetcode-sync/index.json") ?? ""
+    );
+    expect(Object.keys(catalog.problems[0]?.languages ?? {}).sort()).toEqual([
+      "python3",
+      "swift"
+    ]);
+    expect(gitHub.readHead("leetcode/README.md")).toContain(manualLine);
+    expect(gitHub.readHead("leetcode/python/0001_two_sum.py")).toBe("class Solution: ...");
+    expect(gitHub.readHead("leetcode/swift/0001_two_sum.swift")).toBe("class Solution {}");
+    await expect(historyStatuses(harness.storage)).resolves.toContain("synced");
   });
 
   it("migrates a v3 LeetCode catalog and legacy README in the next Accepted commit", async () => {
@@ -1235,14 +1292,17 @@ interface Harness {
   saveSettings(update?: { autoSyncEnabled?: boolean }): Promise<void>;
 }
 
-function makeHarness(): Harness {
+function makeHarness(
+  options: { githubClientFactory?: GitHubClientFactory } = {}
+): Harness {
   const storage = createExtensionStorage(createMemoryStorageArea());
   const leetcode = {
     fetchProblemMetadata: vi.fn(),
     fetchLatestAcceptedSubmission: vi.fn()
   } as Harness["leetcode"];
   const github = new FakeGitHubClient();
-  const githubClientFactory: GitHubClientFactory = () => github;
+  const githubClientFactory: GitHubClientFactory =
+    options.githubClientFactory ?? (() => github);
   let id = 0;
   const sync = createSyncOrchestrator({
     storage,
@@ -1282,9 +1342,140 @@ function makeHarness(): Harness {
   };
 }
 
+/**
+ * Git Data API만 흉내 낸 인메모리 GitHub. 실제 `GitHubClient`와 orchestrator를 이어
+ * "읽은 head"와 "commit의 parent"가 어긋나는 경합을 재현한다. ref update는 parent가 현재
+ * head가 아니면 GitHub처럼 422로 거절한다.
+ */
+function createInMemoryGitHub() {
+  const blobs = new Map<string, string>();
+  const trees = new Map<string, Map<string, string>>();
+  const commits = new Map<string, { treeSha: string; parents: string[] }>();
+  let counter = 0;
+  let head = "";
+  let refReads = 0;
+  const state = {
+    afterFirstRefRead: null as (() => void) | null,
+    commit(files: Record<string, string>): string {
+      const parentTree = trees.get(commits.get(head)?.treeSha ?? "") ?? new Map();
+      const tree = new Map(parentTree);
+
+      for (const [path, content] of Object.entries(files)) {
+        const blobSha = `blob-${counter++}`;
+        blobs.set(blobSha, content);
+        tree.set(path, blobSha);
+      }
+
+      const treeSha = `tree-${counter++}`;
+      const commitSha = `commit-${counter++}`;
+      trees.set(treeSha, tree);
+      commits.set(commitSha, { treeSha, parents: head === "" ? [] : [head] });
+      head = commitSha;
+
+      return commitSha;
+    },
+    readHead(path: string): string | null {
+      const blobSha = trees.get(commits.get(head)?.treeSha ?? "")?.get(path);
+
+      return blobSha === undefined ? null : (blobs.get(blobSha) ?? null);
+    },
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? "GET";
+      const route = url.pathname.replace("/repos/octo/algorithms/git/", "");
+      const body = init?.body === undefined ? {} : JSON.parse(String(init.body));
+      const json = (value: unknown, status = 200) =>
+        new Response(JSON.stringify(value), { status });
+
+      if (method === "GET" && route === "ref/heads/main") {
+        const response = json({
+          ref: "refs/heads/main",
+          object: { sha: head, type: "commit" }
+        });
+        refReads += 1;
+
+        if (refReads === 1) {
+          state.afterFirstRefRead?.();
+        }
+
+        return response;
+      }
+
+      if (method === "GET" && route.startsWith("commits/")) {
+        const sha = route.slice("commits/".length);
+
+        return json({ sha, tree: { sha: commits.get(sha)?.treeSha } });
+      }
+
+      if (method === "GET" && route.startsWith("trees/")) {
+        const sha = route.slice("trees/".length);
+
+        return json({
+          sha,
+          tree: [...(trees.get(sha) ?? [])].map(([path, blobSha]) => ({
+            path,
+            type: "blob",
+            sha: blobSha
+          }))
+        });
+      }
+
+      if (method === "GET" && route.startsWith("blobs/")) {
+        const content = blobs.get(route.slice("blobs/".length)) ?? "";
+
+        return json({
+          encoding: "base64",
+          content: Buffer.from(content, "utf-8").toString("base64")
+        });
+      }
+
+      if (method === "POST" && route === "blobs") {
+        const sha = `blob-${counter++}`;
+        blobs.set(sha, body.content);
+
+        return json({ sha }, 201);
+      }
+
+      if (method === "POST" && route === "trees") {
+        const tree = new Map(trees.get(body.base_tree));
+        for (const entry of body.tree) {
+          tree.set(entry.path, entry.sha);
+        }
+        const sha = `tree-${counter++}`;
+        trees.set(sha, tree);
+
+        return json({ sha }, 201);
+      }
+
+      if (method === "POST" && route === "commits") {
+        const sha = `commit-${counter++}`;
+        commits.set(sha, { treeSha: body.tree, parents: body.parents });
+
+        return json({ sha, tree: { sha: body.tree } }, 201);
+      }
+
+      if (method === "PATCH" && route === "refs/heads/main") {
+        if (commits.get(body.sha)?.parents[0] !== head) {
+          return json({ message: "Update is not a fast forward" }, 422);
+        }
+
+        head = body.sha;
+
+        return json({ ref: "refs/heads/main", object: { sha: head, type: "commit" } });
+      }
+
+      throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+    }) as GitHubFetch
+  };
+
+  state.commit({ "leetcode/seed.txt": "seed" });
+
+  return state;
+}
+
 class FakeGitHubClient implements SyncGitHubClient {
   readonly commits: CommitGitDataInput[] = [];
-  readonly reads: ReadTextFileInput[] = [];
+  readonly reads: Array<ReadBranchSnapshotInput & { path: string }> = [];
   readonly files = new Map<string, string>();
   /** 앞에서부터 하나씩 소비되는 일회성 실패. 재시도 경로를 만들 때 쓴다. */
   readonly commitErrorQueue: unknown[] = [];
@@ -1296,9 +1487,17 @@ class FakeGitHubClient implements SyncGitHubClient {
   conflictOnce: (() => void) | null = null;
   headSha = "head-sha";
 
-  async readTextFile(input: ReadTextFileInput): Promise<string | null> {
-    this.reads.push(input);
-    return this.files.get(input.path) ?? null;
+  async readBranchSnapshot(input: ReadBranchSnapshotInput): Promise<BranchSnapshot> {
+    return {
+      repository: syncRepository,
+      branch: { ...syncBranch, sha: this.headSha },
+      baseCommitSha: this.headSha,
+      baseTreeSha: `${this.headSha}-tree`,
+      readTextFile: async (path) => {
+        this.reads.push({ ...input, path });
+        return this.files.get(path) ?? null;
+      }
+    };
   }
 
   async readBranchHead(): Promise<SyncBranch> {
