@@ -231,7 +231,11 @@ export function pageScript(arg: PageOp): unknown {
     case "bodyText":
       return doc.body.innerText;
     case "leetcodeVerdictTexts":
-      // Accepted는 `[data-e2e-locator="submission-result"]`, Wrong Answer는 그것이 없고 `h3`에만 있다. h3 text에는 `0 / 66 testcases passed`가 공백 없이 붙는다(2026-11-30 실측).
+      // 관찰(2026-11-30): Accepted는 `[data-e2e-locator="submission-result"]`가 있었고, 0/66 오답은 그것이 없어 판정 코드가
+      // `h3`를 읽는다(결과 탭 제목에도 같은 판정이 표시된다). 그 오답의 h3 text는 `Wrong Answer0 / 66 testcases passed`였다.
+      // 현재 제출의 결과 패널을 가리키는 selector는 실측 근거가 없어 쓰지 않고 모든 `h3`를 후보로 돌려준다.
+      // 한계: 다른 제출의 결과 h3가 함께 남아 있어도 후보를 걸러내지 못한다. `waitForVerdict`가 후보 판정이 서로
+      // 다르면 결정하지 않고 기다리는 것으로만 막는다(전부 같은 판정이면 그 판정으로 본다).
       return [text(doc.querySelector('[data-e2e-locator="submission-result"]')), ...[...doc.querySelectorAll("h3")].map(text)].filter(
         (value): value is string => value !== null
       );
@@ -1118,7 +1122,10 @@ export async function waitForVerdict(
 
       const texts = await run<string[]>(page, { op: "leetcodeVerdictTexts" });
 
-      return texts.map((value) => classifyVerdict("leetcode", value)).find((verdict) => verdict !== "other") ?? null;
+      // 후보 판정이 충돌하면(결과 패널을 가리지 못하는 한계) 어느 쪽이 이번 제출인지 모르니 정하지 않고 기다린다.
+      const verdicts = new Set(texts.map((value) => classifyVerdict("leetcode", value)).filter((verdict) => verdict !== "other"));
+
+      return verdicts.size === 1 ? [...verdicts][0]! : null;
     }
 
     if (platform === "programmers") {

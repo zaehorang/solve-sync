@@ -10,6 +10,7 @@ import {
   openProblem,
   runStage,
   submitForGrading,
+  waitForVerdict,
   writeCode,
   type EgoPage,
   type ExtOp,
@@ -52,6 +53,8 @@ class FakePage implements EgoPage {
   rateLimit = { fresh: false, running: false };
   textarea: string | null = null;
   verdictText: string | null = null;
+  /** 설정하면 `leetcodeVerdictTexts`가 이 목록을 그대로 돌려준다(여러 h3 후보). */
+  verdictTexts: string[] | null = null;
   toast: { id: number; state: string } | null = null;
   guard: { selector: string; code: string; language: string } | null = null;
   guardResult: { result: string; reason?: string } | null = null;
@@ -169,7 +172,7 @@ class FakePage implements EgoPage {
       case "programmersTextarea":
         return this.textarea;
       case "leetcodeVerdictTexts":
-        return this.verdictText === null ? [] : [this.verdictText];
+        return this.verdictTexts ?? (this.verdictText === null ? [] : [this.verdictText]);
       case "toast":
         return this.toast;
       case "exists":
@@ -579,5 +582,29 @@ describe("리뷰 blocker 재현", () => {
 
     await expect(submitForGrading(page, new FakeExt(), grant)).rejects.toThrow("guard");
     expect(page.codeAtSubmit).toEqual([]);
+  });
+});
+
+describe("waitForVerdict (LeetCode)", () => {
+  const RESULT_URL = "https://leetcode.com/problems/two-sum/submissions/2206190881/";
+  const receipt = { baselineSubmissionId: "1" };
+
+  it("testcase 수가 붙은 실측 문구의 오답을 rejected로 읽는다", async () => {
+    const page = new FakePage("leetcode", { code: CODE, language: "python3", url: RESULT_URL });
+
+    page.verdictTexts = ["Wrong Answer0 / 66 testcases passed"];
+    expect(await waitForVerdict(page, "leetcode", receipt, 1000)).toEqual({ verdict: "rejected" });
+  });
+
+  it("h3 후보끼리 판정이 충돌하면 결정하지 않고 timeout까지 기다린다(순서와 무관)", async () => {
+    for (const texts of [
+      ["Wrong Answer0 / 66 testcases passed", "Accepted66 / 66 testcases passed"],
+      ["Accepted66 / 66 testcases passed", "Wrong Answer0 / 66 testcases passed"]
+    ]) {
+      const page = new FakePage("leetcode", { code: CODE, language: "python3", url: RESULT_URL });
+
+      page.verdictTexts = texts;
+      expect(await waitForVerdict(page, "leetcode", receipt, 1000)).toEqual({ verdict: "timeout" });
+    }
   });
 });

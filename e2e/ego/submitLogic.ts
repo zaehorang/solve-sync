@@ -231,13 +231,29 @@ export function programmersRunFinished(text: string): boolean {
 
 export type Verdict = "accepted" | "rejected" | "other";
 
-/** LeetCode 결과 문구. 결과 `h3`는 판정 뒤에 testcase 수 node가 공백 없이 붙는다(`Wrong Answer0 / 66 testcases
- * passed`, 2026-11-30 실측). 판정 단독이거나, 그 뒤가 `N / M testcases passed` 꼴일 때만 그 판정으로 본다.
+/** LeetCode 결과 문구. 결과 `h3`는 판정 뒤에 testcase 수가 공백 없이 붙은 적이 있다(`Wrong Answer0 / 66 testcases
+ * passed`, 2026-11-30 0/66 오답 1회 관찰). 판정 단독이거나, 그 뒤가 `N / M testcases passed` 꼴이면서 통과 수가
+ * 판정과 맞을 때만 그 판정으로 본다: Accepted는 N=M>0, Wrong Answer는 0≤N<M. 모순이면 `other`다.
  * 문제 page의 `Accepted 23,208,748/40M` 같은 통계 문구나 `Wrong Answers` 같은 다른 단어는 걸리지 않는다. */
 function leetcodeVerdict(value: string): Verdict {
-  const match = /^(Accepted|Wrong Answer)(?:\s*\d+\s*\/\s*\d+\s*testcases passed)?$/u.exec(value);
+  const match = /^(Accepted|Wrong Answer)(?:\s*(\d+)\s*\/\s*(\d+)\s*testcases passed)?$/u.exec(value);
 
-  return match === null ? "other" : match[1] === "Accepted" ? "accepted" : "rejected";
+  if (match === null) {
+    return "other";
+  }
+
+  const accepted = match[1] === "Accepted";
+
+  if (match[2] !== undefined && match[3] !== undefined) {
+    const passed = Number(match[2]);
+    const total = Number(match[3]);
+
+    if (accepted ? !(total > 0 && passed === total) : !(passed < total)) {
+      return "other";
+    }
+  }
+
+  return accepted ? "accepted" : "rejected";
 }
 
 /** 채점 결과 text를 판정한다. 기록된 문구만 판정하고 나머지는 `other`다.
