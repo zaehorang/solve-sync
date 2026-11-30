@@ -179,6 +179,8 @@ class FakePage implements EgoPage {
         return true;
       case "sweaContestProbId":
         return new URL(this.location).searchParams.get("contestProbId");
+      case "markLeetcodeResult":
+        return true;
       case "markModalTitle":
         return true;
       case "armGuard":
@@ -518,6 +520,17 @@ describe("리뷰 blocker 재현", () => {
     expect(readRunState(paths.stateDir, runId).submissions).toHaveLength(1);
   });
 
+  it("LeetCode 채점 click 전에 앞 결과 node에 표식을 단다", async () => {
+    const { runId, grant } = seed("leetcode");
+    const page = new FakePage("leetcode", { code: CODE, language: "python3", url: LC_URL }, read(runId));
+    const ops: string[] = [];
+
+    page.onOp = (op) => ops.push(op.op);
+    await submitForGrading(page, new FakeExt(), grant);
+    expect(ops.indexOf("markLeetcodeResult")).toBeGreaterThanOrEqual(0);
+    expect(ops.indexOf("markLeetcodeResult")).toBeLessThan(ops.indexOf("armGuard"));
+  });
+
   it("2: SWEA 결과 닫기는 채점 확인 popup을 누르지 않는다", async () => {
     const page = new FakePage("swea", { code: CODE, language: "Y", url: SWEA_URL });
 
@@ -594,6 +607,13 @@ describe("waitForVerdict (LeetCode)", () => {
 
     page.verdictTexts = ["Wrong Answer0 / 66 testcases passed"];
     expect(await waitForVerdict(page, "leetcode", receipt, 1000)).toEqual({ verdict: "rejected" });
+  });
+
+  it("채점 중 문구가 보이면 다른 후보가 있어도 결정하지 않는다", async () => {
+    const page = new FakePage("leetcode", { code: CODE, language: "python3", url: RESULT_URL });
+
+    page.verdictTexts = ["Judging...", "Wrong Answer0 / 66 testcases passed"];
+    expect(await waitForVerdict(page, "leetcode", receipt, 1000)).toEqual({ verdict: "timeout" });
   });
 
   it("h3 후보끼리 판정이 충돌하면 결정하지 않고 timeout까지 기다린다(순서와 무관)", async () => {
