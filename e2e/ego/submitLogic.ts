@@ -32,7 +32,7 @@ export function normalizeOutput(text: string): string {
     .replace(/\r\n?/gu, "\n")
     .split("\n")
     // `\s`는 non-breaking space(U+00A0)까지 잡지만 zero-width는 빠져 있다.
-    .map((line) => line.replace(/[\s​﻿]+/gu, " ").trim())
+    .map((line) => line.replace(/[\s\u200b\ufeff]+/gu, " ").trim())
     .filter((line) => line.length > 0)
     .join("\n");
 }
@@ -77,7 +77,7 @@ export function cleanSampleBox(text: string): string {
   const lines = text.replace(/\r\n?/gu, "\n").split("\n");
   const isNoise = (line: string): boolean => {
     const rest = line
-      .replace(/ /gu, " ")
+      .replace(/\u00a0/gu, " ")
       .replace(/(?:input|output)\.txt|다운로드/gu, "")
       .trim();
 
@@ -85,7 +85,7 @@ export function cleanSampleBox(text: string): string {
   };
   const kept = lines.filter((line) => !isNoise(line));
 
-  if (kept.length > 0 && /^(?:입력|출력)$/u.test(kept[0]!.replace(/ /gu, " ").trim())) {
+  if (kept.length > 0 && /^(?:입력|출력)$/u.test(kept[0]!.replace(/\u00a0/gu, " ").trim())) {
     kept.shift();
   }
 
@@ -138,10 +138,32 @@ export function problemUrl(platform: CodingPlatform, problem: EgoProblem, langua
   }
 }
 
-/** 지금 page가 그 문제의 page인가. 제출 직전에 본다 — 승인하지 않은 문제에 제출하지 않는다.
+/** 문제 page를 알아보는 조건. page 안의 click guard도 같은 값으로 검사하므로 JSON으로 넘길 수 있는 모양이다.
  *
  * LeetCode는 열면 `/description/`, 제출하면 `/submissions/<id>/`가 뒤에 붙는다(2026-11-30 실측). */
-export function isProblemPage(platform: CodingPlatform, problem: EgoProblem, url: string): boolean {
+export interface PageMatcher {
+  readonly hostname: string;
+  readonly pathname?: string;
+  readonly pathnamePrefix?: string;
+  readonly query?: { readonly name: string; readonly value: string };
+}
+
+export function pageMatcher(platform: CodingPlatform, problem: EgoProblem): PageMatcher {
+  switch (platform) {
+    case "leetcode":
+      return { hostname: "leetcode.com", pathnamePrefix: `/problems/${problem.pageKey}/` };
+    case "programmers":
+      return { hostname: "school.programmers.co.kr", pathname: `/learn/courses/30/lessons/${problem.pageKey}` };
+    case "swea":
+      return {
+        hostname: "swexpertacademy.com",
+        pathname: "/main/solvingProblem/solvingProblem.do",
+        query: { name: "contestProbId", value: problem.pageKey }
+      };
+  }
+}
+
+export function matchesPage(matcher: PageMatcher, url: string): boolean {
   let parsed: URL;
 
   try {
@@ -150,21 +172,40 @@ export function isProblemPage(platform: CodingPlatform, problem: EgoProblem, url
     return false;
   }
 
-  switch (platform) {
-    case "leetcode":
-      return parsed.hostname === "leetcode.com" && parsed.pathname.startsWith(`/problems/${problem.pageKey}/`);
-    case "programmers":
-      return (
-        parsed.hostname === "school.programmers.co.kr" &&
-        parsed.pathname === `/learn/courses/30/lessons/${problem.pageKey}`
-      );
-    case "swea":
-      return (
-        parsed.hostname === "swexpertacademy.com" &&
-        parsed.pathname === "/main/solvingProblem/solvingProblem.do" &&
-        parsed.searchParams.get("contestProbId") === problem.pageKey
-      );
+  return (
+    parsed.hostname === matcher.hostname &&
+    (matcher.pathname === undefined || parsed.pathname === matcher.pathname) &&
+    (matcher.pathnamePrefix === undefined || parsed.pathname.startsWith(matcher.pathnamePrefix)) &&
+    (matcher.query === undefined || parsed.searchParams.get(matcher.query.name) === matcher.query.value)
+  );
+}
+
+/** 지금 page가 그 문제의 page인가. 제출 직전에 본다 — 승인하지 않은 문제에 제출하지 않는다. */
+export function isProblemPage(platform: CodingPlatform, problem: EgoProblem, url: string): boolean {
+  return matchesPage(pageMatcher(platform, problem), url);
+}
+
+/** SWEA page가 그리는 popup(`.popup_layer.show`)의 종류. 모두 같은 `.btn_blue` 확인 버튼을 가지므로 누르기
+ * 전에 자기 popup인지 text로 가린다.
+ *
+ * - `submit-confirm`: "제출 가능 횟수가 1회 감소합니다. 정말로 제출하시겠습니까?"(2026-08-25 실측, `docs/platforms/SWEA.md`). 이것을
+ *   누르면 채점 제출이 된다. 소비한 허가의 제출 경로만 누른다
+ * - `language-change`: "언어 변경 시 작성 중인 코드가 지워집니다…"(2026-11-30 실측)
+ * - `verdict`: 결과 layer(`classifyVerdict`가 accepted·rejected로 읽는 것) */
+export type SweaPopup = "submit-confirm" | "language-change" | "verdict" | "other";
+
+export function classifySweaPopup(text: string): SweaPopup {
+  const value = text.replace(/\u00a0/gu, " ");
+
+  if (classifyVerdict("swea", value) !== "other") {
+    return "verdict";
   }
+
+  if (value.includes("제출 가능 횟수가 1회 감소")) {
+    return "submit-confirm";
+  }
+
+  return value.includes("언어 변경 시 작성 중인 코드가 지워집니다") ? "language-change" : "other";
 }
 
 export type Verdict = "accepted" | "rejected" | "other";
@@ -177,7 +218,7 @@ export type Verdict = "accepted" | "rejected" | "other";
  * - swea: 결과 layer(`.popup_layer.show`) text가 `축하합니다. Pass입니다.`로 시작하거나 `fail 입니다`를 담는다.
  *   제출 확인 popup도 같은 `.popup_layer.show`라 둘 다 아니면 `other`다 */
 export function classifyVerdict(platform: CodingPlatform, text: string): Verdict {
-  const value = text.replace(/ /gu, " ").trim();
+  const value = text.replace(/\u00a0/gu, " ").trim();
 
   switch (platform) {
     case "leetcode":

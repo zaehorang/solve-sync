@@ -1,0 +1,40 @@
+# ego QA의 채점 제출은 승인 파일과 제출 허가를 거친 스크립트만 한다
+
+상태: Accepted.
+
+결정: ego QA([ADR 0048](0048-ego-qa-for-live-submission-verification.md))에서 채점 제출 버튼을 누르는 것은 [`e2e/ego/pageOps.ts`](../../e2e/ego/pageOps.ts)의 `submitForGrading` 하나다. QA 에이전트는 page를 보고 조작하지 않고, ego 스크립트에서 이 파일의 함수와 CLI를 순서대로 부른다. 제출에는 문이 셋 있다.
+
+- **승인 파일.** 메인 세션이 사용자 승인을 받은 뒤 `ego:approve`로 만든다(플랫폼, 상한 6, SWEA는 승인 당시 문제별 `제출횟수 N`). worktree 밖 `~/.solve-sync-ego/approvals/`에 두고, preflight가 run을 승인 하나에 묶는다. 채점 제출 수는 run이 아니라 **승인 단위로 합산**한다.
+- **제출 허가(ticket).** `ego:ticket`이 채점 제출 직전마다 발급한다. 발급 조건은 다음과 같다.
+  - 스크립트(`observeExtension`)가 확장 page에서 직접 읽은 설정이 60초 안의 것이고 이번 run branch와 빌드를 가리킨다. 그 관찰로 `--confirm --require-auto-sync`가 통과했다.
+  - 앞 단계가 모두 judge를 통과했다. `run`·`wrong`은 스크립트가 남긴 관찰(새 Run 결과·새 오답 판정, 새 toast·Sync History 없음)도 있다. 실패한 판정이 없다.
+  - 이 단계에서 아직 제출하지 않았고, 이 run과 승인의 제출 수가 상한 미만이다. code에 nonce가 있다.
+- **소비.** `submitForGrading`이 누르기 직전에 다음을 다시 확인한다.
+  - 확장 설정을 지금 다시 읽은 값, 허가를 낼 때와 같은 확장·TaskSpace
+  - 문제 page, 언어, editor hash, SWEA 제출횟수(승인 당시 값 + 승인의 그 문제 제출 수)
+  - Programmers는 `textarea#code`, SWEA는 Run 결과(dry-run 전에 editor hash를 먼저 본다)
+
+  소비는 잠금 안에서 상태 파일을 다시 읽어 한 번만 성공한다. 기록은 누르기 **전에** 쓴다. 누르는 순간에는 page 안의 click guard가 editor code·언어·URL을 다시 보고, 다르면 click을 막는다. SWEA의 공용 확인 버튼(`.popup_layer.show .btn_blue`)은 popup text로 자기 popup을 가린 뒤에만 누르고, 채점 확인 popup은 소비한 허가의 제출 경로에서만 누른다.
+
+상태 파일과 승인 파일의 모든 갱신(confirm, 발급, 소비, 관찰, judge, cleanup)은 프로세스 간 잠금(`~/.solve-sync-ego/ego-qa.lock`, `wx`로 만든 파일) 안에서 다시 읽고 고쳐 쓴다.
+
+이유: 2026-11-30 첫 실행(A2)은 QA 에이전트가 화면을 보고 제출했다. 상한, 순서, 제출 직전 확인은 skill의 글과 에이전트의 기억에 기댔다. 그 조작 기록으로 스크립트를 만들자 리뷰(PR #134)가 글로는 막히지 않는 경로를 재현했다.
+
+- 같은 허가로 겹친 호출이 두 번 누른다.
+- GitHub 응답을 기다리던 confirm이 이전 상태를 통째로 써서 소비된 허가를 되살린다.
+- 결과 닫기가 SWEA 채점 확인을 누른다.
+- 호출자가 복사한 설정 값으로 허가가 나온다.
+- 새 run이 같은 승인의 예산을 다시 연다.
+- 다른 code로 dry-run하고 바꾼다.
+- `run`·`wrong`은 Run이나 오답 제출 없이도 judge를 통과한다. 두 단계의 judge는 첫 Accepted 뒤와 같은 GitHub 상태를 기대하기 때문이다.
+
+모두 되돌릴 수 없는 제출이나 잘못된 판정으로 이어진다. 그래서 문을 코드에 둔다.
+
+트레이드오프:
+
+- **승인이 파일이다.** 메인 세션이 `ego:approve`를 부르지 않으면 QA를 시작할 수 없다. 반대로 파일을 손으로 고치면 예산을 늘릴 수 있다. 막는 것은 실수와 경합이지 악의가 아니다. 규칙(skill)이 상태·승인 파일을 손으로 고치지 않게 한다.
+- **승인이 worktree 밖에 있다.** 같은 기계의 모든 worktree가 한 승인 디렉터리와 잠금을 공유한다. worktree를 바꿔도 합산되는 대가로, 다른 기계의 실행은 합산하지 못한다.
+- **허가를 소비한 뒤의 실패도 제출로 센다.** click이 guard에 막히거나 버튼에 닿지 않았어도 예산을 쓴다. 누른 뒤 죽은 경우를 세지 못하는 것보다 낫다.
+- **click guard는 DOM의 capture 단계에 기댄다.** window capture listener가 버튼 안의 click을 먼저 받아 막는다. page가 같은 단계에 먼저 등록한 listener가 있으면 그것이 먼저 돈다. 실제 page에서 guard가 막는 것을 확인하지는 않았다(채점 제출을 해야 확인된다).
+- **관찰은 스크립트가 본 것이다.** `run`·`wrong`의 통과가 화면 판정과 확장 toast·Sync History 관찰에 기대므로, 결과 문구나 toast 구조가 바뀌면 다음 단계가 열리지 않는다. 멈추는 쪽으로 깨진다.
+- 근거의 범위: page 열기·언어 선택·code 넣기·Run은 2026-11-30 LeetCode·Programmers에서 이 함수로 확인했다. 채점 클릭 이후(결과 대기·결과 닫기·guard), SWEA 전 구간은 A2 조작 기록과 [`docs/platforms/`](../platforms/)의 실측값을 따랐을 뿐 이 함수로는 아직 돌지 않았다. 가짜 page 테스트는 판단과 순서를 검사하며 selector의 근거가 아니다.

@@ -1,6 +1,6 @@
 # 실제 제출 검증은 Playwright 풀사이클 대신 ego 브라우저 QA로 한다
 
-상태: Accepted.
+상태: Accepted. 채점 제출의 조작 주체(에이전트의 화면 조작 → 제출 스크립트)와 승인·제출 허가는 0049에 있다.
 
 결정: [검증 공통 계약](../platforms/README.md#검증-공통-계약)의 D 계층(실제 제출로 Accepted가 실제 commit이 되는지 보는 검증)을 Playwright 풀사이클(`e2e/full-cycle.spec.ts`)에서 ego 브라우저 QA로 옮긴다. 브라우저 조작은 QA 에이전트([`/ego-qa`](../../.claude/skills/ego-qa/SKILL.md))가 하고, 사전 확인·사후 판정은 스크립트가 한다(`npm run ego:build`, `ego:preflight`, `ego:judge`).
 

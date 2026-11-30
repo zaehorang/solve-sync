@@ -128,10 +128,11 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 | 명령 | 하는 일 |
 |---|---|
+| `npm run -s ego:approve -- --platform <p> [--swea-count <contestProbId>=<N> ...]` | **메인 세션이 사용자 승인을 받은 뒤에만.** 승인 파일(`~/.solve-sync-ego/approvals/`, worktree 밖)을 만든다. 상한 6, SWEA는 승인 당시 두 문제의 `제출횟수 N`. 이 승인으로 만든 모든 run의 채점 제출이 여기 합산된다 |
 | `npm run -s ego:build` | **항상 build한 뒤** `~/.solve-sync-ego/dist`로 mirror → `BUILD_ID` 기록. 대상은 이 경로 하나뿐이고 symlink는 거부한다. 이전 빌드를 재사용하는 옵션은 없다 |
-| `npm run -s ego:preflight -- --platform <p> --loaded-build-id "<확장이 읽은 값>"` | Verification Repository(표식 파일 포함)와 로드된 빌드 확인 → run branch·nonce·상태 파일 생성. 실패하면 "제출하지 않는다" |
-| `npm run -s ego:preflight -- --confirm --run <id> --repository <o/n> --branch <b> --github-connected <bool> --app-access <bool> --auto-sync <bool> [--require-auto-sync]` | 확장이 되읽어 준 실제 설정이 **지금 저장소의 표식**과 이번 run branch에 맞는지, 확장 자신의 token으로 저장소에 접근되는지(`--app-access`) 확인. 제출 직전에는 `--require-auto-sync` |
-| `npm run -s ego:ticket -- --run <id> --stage <단계> --code-file <.local/ego-qa/<id>-code/ 아래 파일> --repository … --auto-sync <bool>` | 채점 제출 직전마다. 안에서 `--confirm --require-auto-sync`를 하고, 앞 단계가 모두 judge를 통과했고 제출이 상한 미만이며 code에 nonce가 있을 때만 제출 허가 하나를 상태 파일에 적는다 |
+| `npm run -s ego:preflight -- --platform <p> --loaded-build-id "<확장이 읽은 값>" --approval <id>` | 승인(플랫폼·남은 예산), Verification Repository(표식 파일 포함), 로드된 빌드 확인 → run branch·nonce·상태 파일 생성. 실패하면 "제출하지 않는다" |
+| `npm run -s ego:preflight -- --confirm --run <id> [--require-auto-sync]` | ego 스크립트의 `observeExtension`이 확장에서 직접 읽어 상태 파일에 남긴 설정(60초 안, 이 run의 빌드)이 **지금 저장소의 표식**과 이번 run branch에 맞는지, 확장 자신의 token으로 저장소에 접근되는지 확인. 호출자는 값을 넘기지 않는다 |
+| `npm run -s ego:ticket -- --run <id> --stage <단계> --code-file <.local/ego-qa/<id>-code/ 아래 파일>` | 채점 제출 직전마다. 안에서 그 관찰로 `--confirm --require-auto-sync`를 하고, 잠금 안에서 상태와 승인을 다시 읽어 아래 조건이 모두 맞을 때만 제출 허가 하나를 적는다 |
 | `npm run -s ego:judge -- --run <id> --stage <단계> --problem <id> --lines <n> --code-hash <h>` | run branch의 실제 상태를 단계별 기댓값과 대조. 결과를 상태 파일에 남기고, 실패가 남으면 더 허가가 나오지 않는다 |
 | `npm run -s ego:judge -- --run <id> --cleanup` | run branch 삭제. 상태 파일의 저장소가 지금 설정과 다르면 멈춘다 |
 
@@ -139,16 +140,29 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 ### 제출 스크립트
 
-page 조작(문제 page 열기, 언어 선택, code 넣기와 되읽기, Run, 채점 제출, 결과 대기, 문제 이동)은 [`pageOps.ts`](../e2e/ego/pageOps.ts)가 2026-11-30 첫 실행의 조작 기록으로 굳힌 함수다. ego-browser의 `nodejs` 스크립트는 별도 Node 런타임이라 환경 변수가 없고 working directory가 다르므로, worktree의 절대 경로로 `register.mjs`를 먼저 import한 뒤 `pageOps.ts`를 import한다(ego lite 0.6.4.22, Node 26에서 확인). 판단은 브라우저 없이 테스트하는 순수 모듈에 있다: 결과 문구·예제 대조·언어 값은 [`submitLogic.ts`](../e2e/ego/submitLogic.ts), 단계·문제·상한은 [`stages.ts`](../e2e/ego/stages.ts), 제출 허가는 [`submitGate.ts`](../e2e/ego/submitGate.ts).
+결정은 [ADR 0049](adr/0049-ego-qa-submissions-through-approval-and-ticket.md)다. page 조작(문제 page 열기, 언어 선택, code 넣기와 되읽기, Run, 채점 제출, 결과 대기, 문제 이동)은 [`pageOps.ts`](../e2e/ego/pageOps.ts)가 2026-11-30 첫 실행의 조작 기록으로 굳힌 함수다. ego-browser의 `nodejs` 스크립트는 별도 Node 런타임이라 환경 변수가 없고 working directory가 다르므로, worktree의 절대 경로로 `register.mjs`를 먼저 import한 뒤 `pageOps.ts`를 import한다(ego lite 0.6.4.22, Node 26에서 확인). 판단은 브라우저 없이 테스트하는 순수 모듈에 있다.
 
-채점 제출 버튼은 `submitForGrading` 하나만 누르고, 이 함수는 `ego:ticket`이 낸 허가를 소비해야 누른다. 허가와 소비가 보는 것:
+- [`submitLogic.ts`](../e2e/ego/submitLogic.ts): 결과 문구, SWEA popup 종류, 예제 대조, 언어 값, 문제 URL
+- [`stages.ts`](../e2e/ego/stages.ts): 단계, 문제, 상한
+- [`submitGate.ts`](../e2e/ego/submitGate.ts): 제출 허가
+
+상태 파일과 승인 파일의 갱신은 [`stateStore.ts`](../e2e/ego/stateStore.ts)의 프로세스 간 잠금 안에서 다시 읽고 고쳐 쓴다.
+
+채점 제출 버튼과 SWEA 채점 확인 popup은 `submitForGrading` 하나만 누르고, 이 함수는 `ego:ticket`이 낸 허가를 소비해야 누른다. 허가와 소비가 보는 것:
 
 | 어디서 | 막는 것 |
 |---|---|
-| 발급(`ego:ticket`) | 방금 `--confirm --require-auto-sync`가 통과하지 않음, 앞 단계 중 judge를 통과하지 않은 것, 실패한 judge가 하나라도 있음, 이 단계를 이미 제출함, 제출이 상한(6)에 닿음, code에 nonce가 없음, `accepted-repeat` code가 첫 Accepted와 다름, `wrong` code가 첫 Accepted와 같음 |
-| 소비(`submitForGrading`, 누르기 직전) | 허가 id가 다르거나 만료(5분), 다른 문제의 page, 언어가 다름, editor code의 hash가 허가와 다름, Programmers `textarea#code`(확장이 읽는 값)가 허가와 다름, SWEA dry-run이 단계 기준에 맞지 않음, LeetCode rate limit 문구가 떠 있음 |
+| 발급(`ego:ticket`) | 스크립트의 확장 관찰이 없음·60초보다 오래됨·다른 빌드·run branch가 아님·Auto Sync·GitHub 연결·App 접근 중 하나가 거짓, 그 관찰로 한 `--confirm --require-auto-sync`가 방금 통과하지 않음, 앞 단계 중 judge를 통과하지 않은 것, `run`·`wrong`의 관찰 기록 없음(새 Run 결과·새 오답 판정) 또는 새 toast·Sync History가 생김, 실패한 judge가 하나라도 있음, 이 단계를 이미 제출함, 이 run 또는 **승인 전체**의 제출이 상한(6)에 닿음, code에 nonce가 없음, `accepted-repeat` code가 첫 Accepted와 다름, `wrong` code가 첫 Accepted와 같음 |
+| 소비(`submitForGrading`, 누르기 직전) | 허가 id가 다르거나 이미 씀(잠금 안에서 다시 읽어 한 번만 성공), 만료(5분), 지금 다시 읽은 확장 설정이 위 조건에 어긋남, 허가 때와 다른 확장·TaskSpace(문제 page도 같은 TaskSpace여야 한다), 다른 문제의 page, 언어가 다름, editor code의 hash가 허가와 다름, Programmers `textarea#code`(확장이 읽는 값)가 허가와 다름, SWEA는 dry-run 전 editor hash·dry-run 결과·page 제출횟수(승인 당시 값 + 승인의 그 문제 제출 수), LeetCode rate limit 문구가 떠 있음 |
+| click 순간(page 안 guard) | editor code·언어·URL이 소비 때 본 값과 다름. window capture 단계에서 click을 막는다. SWEA는 채점 확인 click에도 단다 |
 
-소비 기록은 누르기 **전에** 상태 파일에 쓴다. 누른 뒤 스크립트가 죽어도 그 제출은 센다. 판정이 실패한 뒤 다시 judge해 통과해도 실패 기록은 지워지지 않는다 — 판정이 실패하면 멈추는 것이 규칙이기 때문이다.
+소비 기록은 누르기 **전에** 상태 파일과 승인 파일에 쓴다. 누른 뒤 스크립트가 죽어도 그 제출은 센다. 판정이 실패한 뒤 다시 judge해 통과해도 실패 기록은 지워지지 않는다 — 판정이 실패하면 멈추는 것이 규칙이기 때문이다. SWEA의 세 popup(채점 확인, 언어 변경, 결과)은 같은 확인 버튼을 가지므로 함수마다 text로 자기 popup을 가린 뒤에만 누른다.
+
+**근거의 범위.**
+
+- 2026-11-30 LeetCode·Programmers에서 이 함수로 확인했다: page 열기, 언어 선택, code 넣기·되읽기, Run(채점 제출 없이).
+- 아직 이 함수로 돌지 않았다: 채점 클릭 이후(guard, 결과 대기, 결과 닫기, 관찰)와 SWEA 전 구간. 이 부분은 A2 조작 기록과 [`docs/platforms/`](platforms/)의 실측값을 따랐을 뿐이다. 첫 재현 실행이 처음 확인한다.
+- 가짜 page 테스트(`pageOps.test.ts`)는 판단과 순서를 검사한다. `pageScript`를 실행하지 않으므로 selector의 근거가 아니다.
 
 ### 단계별 기댓값
 
@@ -176,12 +190,12 @@ page 조작(문제 page 열기, 언어 선택, code 넣기와 되읽기, Run, �
 
 ### 승인과 순차
 
-제출은 되돌릴 수 없고 SWEA는 문제당 99회 상한이 있다. 서브에이전트는 사용자에게 물을 수 없으므로 메인 세션이 플랫폼, 문제, 채점 제출 상한(실행당 6회), SWEA의 현재 제출횟수를 보여 주고 승인을 받아 위임한다. 승인 항목은 이 넷이고 run branch는 승인 뒤에 사전 확인이 만든다. 확장이 하나라 background, storage, Sync Branch를 공유하므로 플랫폼 사이는 순차다. 자세한 규칙은 skill에 있다.
+제출은 되돌릴 수 없고 SWEA는 문제당 99회 상한이 있다. 서브에이전트는 사용자에게 물을 수 없으므로 메인 세션이 플랫폼, 문제, 채점 제출 상한(실행당 6회), SWEA의 현재 제출횟수를 보여 주고 승인을 받아 위임한다. 승인 항목은 이 넷이고 run branch는 승인 뒤에 사전 확인이 만든다. 메인 세션은 승인을 받은 뒤 `ego:approve`로 승인 파일을 만들어 그 id를 위임 프롬프트에 적는다. 채점 제출 수는 run이 아니라 이 승인 단위로 합산되므로, 실행이 끊겨 새 run을 만들어도 예산이 다시 열리지 않는다. 확장이 하나라 background, storage, Sync Branch를 공유하므로 플랫폼 사이는 순차다. 자세한 규칙은 skill에 있다.
 
 ### 전제
 
 - ego-browser 0.6.3.17의 "solve-sync QA" profile에 `~/.solve-sync-ego/dist`가 unpacked로 설치돼 있고(설치는 사람이 한 번 한다), 네 플랫폼에 로그인돼 있고, GitHub App 연결이 돼 있다.
-- 확장의 GitHub App 설치 범위가 Verification Repository를 포함한다. 확장은 자기 App token으로 commit하므로 `.env`의 token과 별개다. 사전 확인이 `.env`의 token으로 읽을 수 있다는 것은 이를 보장하지 않으므로, skill이 확장 page에서 `github:branches:list`와 `github:connection:test`를 불러 그 결과를 `--confirm --app-access`로 넘긴다. 접근하지 못하면 "App 설치 범위에 저장소가 없다"로 멈추고 사람이 설치 범위에 저장소를 추가한다. 쓰기 권한은 따로 확인하지 않는다: App 권한은 저장소별이 아니라 App 설정이라 설치 범위 안의 저장소면 쓰기도 된다고 보며, 이 전제가 깨져 읽기만 되고 쓰기가 403이면 첫 `accepted-primary` 단계의 judge가 commit 0으로 잡는다.
+- 확장의 GitHub App 설치 범위가 Verification Repository를 포함한다. 확장은 자기 App token으로 commit하므로 `.env`의 token과 별개다. 사전 확인이 `.env`의 token으로 읽을 수 있다는 것은 이를 보장하지 않으므로, ego 스크립트의 `observeExtension`이 확장 page에서 `github:branches:list`와 `github:connection:test`를 불러 그 결과(`appAccess`)를 상태 파일에 남기고 `--confirm`·`ego:ticket`이 그것을 본다. 접근하지 못하면 "App 설치 범위에 저장소가 없다"로 멈추고 사람이 설치 범위에 저장소를 추가한다. 쓰기 권한은 따로 확인하지 않는다: App 권한은 저장소별이 아니라 App 설정이라 설치 범위 안의 저장소면 쓰기도 된다고 보며, 이 전제가 깨져 읽기만 되고 쓰기가 403이면 첫 `accepted-primary` 단계의 judge가 commit 0으로 잡는다.
 - `BUILD_ID`는 `<sha7>[+dirty] src=<빌드 입력 fingerprint> dist=<산출물 해시>`다. fingerprint는 HEAD, 추적 파일의 dirty diff, 추적하지 않는 새 소스, `.env*`의 `VITE_*` 줄의 해시이고 사전 확인이 지금 값과 대조한다. 빌드 뒤 소스를 고치고 다시 빌드하지 않았다면 실패한다.
 - 스크립트는 `.env`의 `E2E_GITHUB_REPOSITORY`·`E2E_GITHUB_TOKEN`을 쓴다.
 - **Verification Repository는 저장소 쪽 표식으로 확인한다.** `.env`의 이름과 GitHub이 돌려준 이름이 같다는 것만으로는 실사용 Sync Repository와 구분되지 않는다. default branch 루트에 표식 파일 `.solve-sync-verification.json`이 있고 그 안의 `repository`가 이 저장소 이름과 같을 때만 통과한다. 표식이 없으면 사전 확인과 `--confirm`이 non-zero로 멈춘다. 이 저장소 이름은 코드에 고정하지 않는다([ADR 0020](adr/0020-user-selected-sync-repository-and-branch.md)). 표식은 Verification Repository에 한 번 만든다.

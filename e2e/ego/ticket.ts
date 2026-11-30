@@ -1,13 +1,12 @@
 /** 채점 제출 허가 발급. 채점 제출 직전마다 부른다.
  *
- * 안에서 `--confirm --require-auto-sync`와 같은 확인(`confirmSettings`)을 먼저 하고, 통과하면
- * `submitGate.ts`의 규칙으로 허가 하나를 실행 상태에 적는다. ego 스크립트의 제출 함수
- * (`pageOps.ts`의 `submitForGrading`)는 이 허가 id 없이는 버튼을 누르지 않는다.
+ * 안에서 `--confirm --require-auto-sync`와 같은 확인을 먼저 한다. 확인에 쓰는 확장 설정은 호출자가 넘기지
+ * 않는다 — ego 스크립트의 `ops.observeExtension`이 확장 page에서 직접 읽어 상태 파일에 남긴 관찰(60초
+ * 안, 이 run의 빌드)만 쓴다. 통과하면 잠금 안에서 실행 상태와 승인을 다시 읽어 `submitGate.ts`의 규칙으로
+ * 허가 하나를 적는다. 제출 함수(`pageOps.ts`의 `submitForGrading`)는 이 허가 id 없이는 누르지 않는다.
  *
  *   --run <id> --stage <단계> --code-file <.local/ego-qa/<run>-code/ 아래 파일>
- *   --repository o/n --branch b --github-connected <bool> --app-access <bool> --auto-sync <bool>
  *
- * 마지막 일곱 값은 확장 page에서 되읽은 실제 값이다(`pageOps.ts`의 `readConfirmInputs`).
  * code 원문은 출력하지 않는다. 줄 수와 hash만 낸다.
  *
  * usage: node --import ./e2e/ego/register.mjs e2e/ego/ticket.ts ...
@@ -18,8 +17,9 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 
-import { confirmSettings, defaultDeps } from "./preflight";
-import { DEFAULT_STATE_DIR, readRunState, writeRunState } from "./runState";
+import { confirmFromObservation, defaultDeps } from "./preflight";
+import { DEFAULT_STATE_DIR, type SubmitTicket } from "./runState";
+import { defaultPaths, updateRunAndApproval } from "./stateStore";
 import { isStage, STAGES } from "./stages";
 import { issueTicket } from "./submitGate";
 
@@ -55,12 +55,7 @@ async function main(): Promise<void> {
     options: {
       run: { type: "string" },
       stage: { type: "string" },
-      "code-file": { type: "string" },
-      repository: { type: "string" },
-      branch: { type: "string" },
-      "auto-sync": { type: "string" },
-      "github-connected": { type: "string" },
-      "app-access": { type: "string" }
+      "code-file": { type: "string" }
     }
   });
   const stop = (reason: string): never =>
@@ -73,10 +68,6 @@ async function main(): Promise<void> {
     stop(`--run과 --stage(${STAGES.join(" | ")})가 필요하다.`);
   }
 
-  if (!values.repository || !values.branch || !values["auto-sync"] || !values["github-connected"] || !values["app-access"]) {
-    stop("--repository --branch --auto-sync --github-connected --app-access(모두 확장이 되읽은 실제 값)가 필요하다.");
-  }
-
   const codeFile = values["code-file"] === undefined ? null : codeFileInRunDir(repoRoot, runId, resolve(values["code-file"]));
 
   if (codeFile === null) {
@@ -84,43 +75,42 @@ async function main(): Promise<void> {
   }
 
   const deps = defaultDeps(repoRoot, process.env);
-  const confirmed = await confirmSettings(deps, {
-    runId,
-    repository: values.repository ?? "",
-    branch: values.branch ?? "",
-    githubConnected: values["github-connected"] === "true",
-    appAccess: values["app-access"] === "true",
-    autoSync: values["auto-sync"] === "true",
-    requireAutoSync: true
-  });
+  const confirmed = await confirmFromObservation(deps, runId, true);
 
   if (!confirmed.ok) {
-    stop(`확인 실패: ${confirmed.reason}`);
+    return stop(`확인 실패: ${confirmed.reason}`);
   }
 
-  const stateDir = join(repoRoot, DEFAULT_STATE_DIR);
-  const state = readRunState(stateDir, runId);
-  const issued = issueTicket(state, {
-    stage: stage as (typeof STAGES)[number],
-    code: readFileSync(codeFile ?? "", "utf8"),
-    ticketId: randomBytes(8).toString("hex"),
-    now: new Date()
+  const code = readFileSync(codeFile ?? "", "utf8");
+  type Issued =
+    | { readonly ok: true; readonly ticket: SubmitTicket; readonly used: number; readonly approvalUsed: number; readonly cap: number }
+    | { readonly ok: false; readonly reason: string };
+  const issued = updateRunAndApproval<Issued>(defaultPaths(repoRoot), runId, (state, approval) => {
+    const result = issueTicket(state, {
+      stage: stage as (typeof STAGES)[number],
+      code,
+      ticketId: randomBytes(8).toString("hex"),
+      now: new Date(),
+      approval
+    });
+
+    return result.ok
+      ? { state: result.state, result: { ok: true, ticket: result.ticket, used: state.submissions?.length ?? 0, approvalUsed: approval?.submissions.length ?? 0, cap: approval?.cap ?? 0 } }
+      : { result: { ok: false, reason: result.reason } };
   });
 
   if (!issued.ok) {
     return stop(issued.reason);
   }
 
-  writeRunState(stateDir, issued.state);
-
-  const { ticket } = issued;
-  const used = state.submissions?.length ?? 0;
+  const ticket: SubmitTicket = issued.ticket;
+  const used = issued.used;
 
   emit(
-    { ok: true, runId, ticket: ticket.id, stage: ticket.stage, language: ticket.language, problem: ticket.problem, lines: ticket.lines, codeHash: ticket.codeHash, expiresAt: ticket.expiresAt, submissionsBefore: used },
+    { ok: true, runId, ticket: ticket.id, stage: ticket.stage, language: ticket.language, problem: ticket.problem, lines: ticket.lines, codeHash: ticket.codeHash, expiresAt: ticket.expiresAt, submissionsBefore: used, approvalId: ticket.approvalId, approvalUsed: issued.approvalUsed, approvalCap: issued.cap },
     [
-      `제출 허가 ${ticket.id}: ${ticket.stage} (${ticket.language}, ${ticket.problem}, ${ticket.lines}줄, hash ${ticket.codeHash}). 지금까지 채점 제출 ${used}회.`,
-      `  만료 ${ticket.expiresAt}. ego 스크립트에서 submitForGrading(page, { repoRoot, runId, ticket })에 넘긴다.`,
+      `제출 허가 ${ticket.id}: ${ticket.stage} (${ticket.language}, ${ticket.problem}, ${ticket.lines}줄, hash ${ticket.codeHash}). 이 run의 채점 제출 ${used}회, 승인 ${ticket.approvalId} 합계 ${issued.approvalUsed}/${issued.cap}.`,
+      `  만료 ${ticket.expiresAt}. ego 스크립트에서 submitForGrading(page, ext, { repoRoot, runId, ticket })에 넘긴다.`,
       "  judge 인자는 submitForGrading이 돌려주는 judgeArgs를 쓴다."
     ],
     true

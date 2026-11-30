@@ -39,7 +39,8 @@ import {
   type CommitSummary,
   type VerificationRepositoryConfig
 } from "../support/verificationRepository";
-import { DEFAULT_STATE_DIR, readRunState, writeRunState, type RunState } from "./runState";
+import { readRunState, type RunState } from "./runState";
+import { defaultPaths, updateRunState } from "./stateStore";
 import { isStage, STAGES, type ProblemRole, type Stage } from "./stages";
 import { recordJudgement } from "./submitGate";
 import { codeHash } from "./submitLogic";
@@ -390,7 +391,7 @@ export function summarize(checks: readonly Check[]): { ok: boolean; failed: numb
 }
 
 export async function cleanupRun(
-  deps: { config: VerificationRepositoryConfig; deleteRunBranch: typeof deleteRunBranch; stateDir: string; now: () => Date },
+  deps: { config: VerificationRepositoryConfig; deleteRunBranch: typeof deleteRunBranch; stateDir: string; lockPath: string; now: () => Date },
   state: RunState
 ): Promise<void> {
   // 상태 파일이 가리키는 저장소가 지금 설정한 저장소와 다르면 다른 저장소의 branch를 지울 수 있다.
@@ -401,7 +402,9 @@ export async function cleanupRun(
   }
 
   await deps.deleteRunBranch(deps.config, state.branch);
-  writeRunState(deps.stateDir, { ...state, cleanedAt: deps.now().toISOString() });
+  const cleanedAt = deps.now().toISOString();
+
+  updateRunState({ stateDir: deps.stateDir, approvalDir: "", lockPath: deps.lockPath }, state.runId, (current) => ({ ...current, cleanedAt }));
 }
 
 async function main(): Promise<void> {
@@ -423,7 +426,8 @@ async function main(): Promise<void> {
       cleanup: { type: "boolean", default: false }
     }
   });
-  const stateDir = join(repoRoot, DEFAULT_STATE_DIR);
+  const paths = defaultPaths(repoRoot);
+  const stateDir = paths.stateDir;
   const config = readVerificationRepositoryConfig(process.env);
 
   const stop = (json: object, message: string): never => {
@@ -440,7 +444,7 @@ async function main(): Promise<void> {
 
   if (values.cleanup) {
     if (config !== null) {
-      await cleanupRun({ config, deleteRunBranch, stateDir, now: () => new Date() }, state);
+      await cleanupRun({ config, deleteRunBranch, stateDir, lockPath: paths.lockPath, now: () => new Date() }, state);
     }
 
     console.info(JSON.stringify({ ok: true, runId: state.runId, cleaned: state.branch }));
@@ -469,7 +473,9 @@ async function main(): Promise<void> {
 
   // 결과를 실행 상태에 남긴다. 제출 허가(ego:ticket)는 앞 단계가 모두 통과해야 나오고,
   // 실패가 하나라도 남아 있으면 더 나오지 않는다.
-  writeRunState(stateDir, recordJudgement(readRunState(stateDir, state.runId), values.stage, result.ok, new Date()));
+  const stage = values.stage;
+
+  updateRunState(paths, state.runId, (current) => recordJudgement(current, stage, result.ok, new Date()));
 
   console.info(JSON.stringify({ ...result, runId: state.runId, stage: values.stage, checks }));
   console.error(

@@ -168,7 +168,7 @@ describe("judgeStage", () => {
     const { deps } = simulate("programmers", stageSteps["accepted-primary"]);
     const submitted = (codeHashValue: string): RunState => ({
       ...stateFor("programmers"),
-      submissions: [{ stage: "accepted-primary", ticketId: "t1", codeHash: codeHashValue, lines: LINES, submittedAt: "2026-11-30T12:00:00.000Z" }]
+      submissions: [{ stage: "accepted-primary", problem: "primary", ticketId: "t1", codeHash: codeHashValue, lines: LINES, submittedAt: "2026-11-30T12:00:00.000Z" }]
     });
     const name = "제출 허가로 누른 code의 hash";
 
@@ -410,7 +410,7 @@ describe("cleanupRun", () => {
     const deleteRunBranch = vi.fn(async () => undefined);
 
     writeRunState(stateDir, state);
-    await cleanupRun({ config, deleteRunBranch, stateDir, now: () => new Date("2026-11-29T13:00:00Z") }, state);
+    await cleanupRun({ config, deleteRunBranch, stateDir, lockPath: join(stateDir, "ego-qa.lock"), now: () => new Date("2026-11-29T13:00:00Z") }, state);
 
     expect(deleteRunBranch).toHaveBeenCalledWith(config, BRANCH);
     expect(readRunState(stateDir, state.runId).cleanedAt).toBe("2026-11-29T13:00:00.000Z");
@@ -423,7 +423,7 @@ describe("cleanupRun", () => {
     writeRunState(stateDir, state);
 
     await expect(
-      cleanupRun({ config, deleteRunBranch, stateDir, now: () => new Date() }, state)
+      cleanupRun({ config, deleteRunBranch, stateDir, lockPath: join(stateDir, "ego-qa.lock"), now: () => new Date() }, state)
     ).rejects.toThrow(/저장소/u);
     expect(deleteRunBranch).not.toHaveBeenCalled();
     expect(readRunState(stateDir, state.runId).cleanedAt).toBeUndefined();

@@ -13,18 +13,26 @@
  * selector와 editor API는 전부 2026-11-30 A2 실행의 조작 기록에서 실제로 된 것이다. 추측한
  * selector를 넣지 않는다. 바꿀 때는 실제 page에서 다시 확인한다.
  *
- * **채점 제출 버튼은 `submitForGrading`만 누른다.** `ego:ticket`이 발급한 허가를 소비해야 누르고,
- * 소비 기록을 실행 상태 파일에 쓴 뒤에 누른다. 반환값과 오류 메시지에 code 원문·문제 본문을 담지
- * 않는다(줄 수·hash만).
+ * **채점 제출 버튼과 SWEA 채점 확인 popup은 `submitForGrading`만 누른다.** `ego:ticket`이 발급한 허가를
+ * 잠금 안에서 한 번 소비해야 누르고, 소비 기록을 상태 파일에 쓴 뒤에 누른다. 누르는 순간에는 page 안의
+ * click guard가 editor code·언어·URL을 다시 보고 다르면 click을 막는다. 반환값과 오류 메시지에 code
+ * 원문·문제 본문을 담지 않는다(줄 수·hash만).
+ *
+ * 근거의 범위: page 열기·언어 선택·code 넣기·Run은 2026-11-30 LeetCode·Programmers에서 이 함수로 확인했다.
+ * 채점 클릭 이후(`submitForGrading`의 click·`waitForVerdict`·`dismissVerdict`)와 SWEA 전 구간은 A2 조작
+ * 기록과 `docs/platforms/`의 실측값을 따랐을 뿐 이 함수로는 아직 돌지 않았다. 가짜 page 테스트(`pageOps.test.ts`)는
+ * `pageScript`를 실행하지 않으므로 selector의 근거가 아니다.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { CodingPlatform } from "../../src/shared/types";
-import { DEFAULT_STATE_DIR, readRunState, writeRunState } from "./runState";
+import { readRunState, type ExtensionObservation, type StageObservation } from "./runState";
 import { EGO_PROBLEMS, STAGE_PLAN, type ProblemRole, type Stage } from "./stages";
-import { consumeTicket, judgeArgs } from "./submitGate";
+import { defaultPaths, updateRunAndApproval, updateRunState, type StorePaths } from "./stateStore";
+import { consumeTicket, judgeArgs, recordObservation } from "./submitGate";
 import {
+  classifySweaPopup,
   classifyVerdict,
   cleanSampleBox,
   codeHash,
@@ -37,14 +45,19 @@ import {
   lineCount,
   normalizeOutput,
   answerShape,
+  pageMatcher,
   parseSubmitCount,
   problemUrl,
+  type PageMatcher,
+  type SweaPopup,
   type GradedLanguage,
   type Verdict
 } from "./submitLogic";
 
 /** 이 층이 쓰는 ego Page API. ego는 Playwright가 아니므로 여기 적은 것만 쓴다(`ego-browser skill`). */
 export interface EgoPage {
+  /** 이 page가 속한 ego TaskSpace. TaskSpace는 만들 때 profile이 정해진다. */
+  readonly spaceId?: number;
   goto(url: string, options?: { timeout?: number }): Promise<unknown>;
   url(): Promise<string>;
   waitForSelector(selector: string, options?: { state?: "attached" | "detached" | "visible" | "hidden"; timeout?: number }): Promise<unknown>;
@@ -77,7 +90,19 @@ export type PageOp =
   | { readonly op: "leetcodeVerdictTexts" }
   | { readonly op: "programmersModal" }
   | { readonly op: "popupTexts" }
-  | { readonly op: "toast" };
+  | { readonly op: "toast" }
+  | {
+      readonly op: "armGuard";
+      readonly platform: CodingPlatform;
+      /** guard가 지킬 버튼의 CSS selector. */
+      readonly selector: string;
+      readonly code: string;
+      readonly language: string;
+      readonly matcher: PageMatcher;
+    }
+  | { readonly op: "guardResult" }
+  | { readonly op: "exists"; readonly selector: string }
+  | { readonly op: "markPopup"; readonly index: number; readonly text: string; readonly kind: SweaPopup };
 
 // page 전역(monaco, CodeMirror)은 타입이 없어 `any`로 읽는다.
 export function pageScript(arg: PageOp): unknown {
@@ -91,6 +116,19 @@ export function pageScript(arg: PageOp): unknown {
   };
   const codeMirror = (): any => (doc.querySelector(".CodeMirror") as any)?.CodeMirror ?? null;
   const text = (node: Element | null | undefined): string | null => (node as HTMLElement | null | undefined)?.innerText ?? null;
+  const codeOf = (platform: CodingPlatform): string | null =>
+    platform === "leetcode" ? (solutionModel()?.getValue() ?? null) : (codeMirror()?.getValue() ?? null);
+  const languageOf = (platform: CodingPlatform): string | null => {
+    if (platform === "leetcode") {
+      return solutionModel()?.getLanguageId() ?? null;
+    }
+
+    if (platform === "programmers") {
+      return doc.querySelector("[data-language].active")?.getAttribute("data-language") ?? null;
+    }
+
+    return (doc.querySelector("select#sel_lang") as HTMLSelectElement | null)?.value ?? null;
+  };
   // Run을 연달아 누르면 결과 대신 이 문구가 뜬다(2026-11-30 실측). 채점 제출에도 같은 제한이 있을 수 있다.
   const rateLimitLeaves = (): Element[] =>
     [...doc.querySelectorAll("div, span, p")].filter(
@@ -99,7 +137,7 @@ export function pageScript(arg: PageOp): unknown {
 
   switch (arg.op) {
     case "readCode":
-      return arg.platform === "leetcode" ? (solutionModel()?.getValue() ?? null) : (codeMirror()?.getValue() ?? null);
+      return codeOf(arg.platform);
     case "writeCode": {
       const target = arg.platform === "leetcode" ? solutionModel() : codeMirror();
 
@@ -112,15 +150,7 @@ export function pageScript(arg: PageOp): unknown {
       return true;
     }
     case "readLanguage":
-      if (arg.platform === "leetcode") {
-        return solutionModel()?.getLanguageId() ?? null;
-      }
-
-      if (arg.platform === "programmers") {
-        return doc.querySelector("[data-language].active")?.getAttribute("data-language") ?? null;
-      }
-
-      return (doc.querySelector("select#sel_lang") as HTMLSelectElement | null)?.value ?? null;
+      return languageOf(arg.platform);
     case "loggedIn":
       if (arg.platform === "leetcode") {
         return doc.querySelector('button[aria-label="User Menu"]') !== null;
@@ -216,27 +246,122 @@ export function pageScript(arg: PageOp): unknown {
 
       return { id: ids.map.get(node) as number, state: node.dataset.state ?? null };
     }
+    case "armGuard": {
+      // 누르는 순간 page가 허가한 상태인지 본다. window capture 단계에서 버튼 안의 click을 먼저 받고,
+      // 다르면 기본 동작과 전파를 막는다. 검증과 click 사이에 editor·언어·route가 바뀌는 틈을 없앤다.
+      const w = window as any;
+
+      if (doc.querySelector(arg.selector) === null) {
+        return false;
+      }
+
+      if (w.__egoGuardHandler !== undefined) {
+        window.removeEventListener("click", w.__egoGuardHandler, true);
+      }
+
+      const handler = (event: Event): void => {
+        const button = doc.querySelector(arg.selector);
+
+        if (button === null || !(event.target instanceof Node) || !button.contains(event.target)) {
+          return;
+        }
+
+        window.removeEventListener("click", handler, true);
+        w.__egoGuardHandler = undefined;
+
+        const url = new URL(location.href);
+        const m = arg.matcher;
+        const urlOk =
+          url.hostname === m.hostname &&
+          (m.pathname === undefined || url.pathname === m.pathname) &&
+          (m.pathnamePrefix === undefined || url.pathname.startsWith(m.pathnamePrefix)) &&
+          (m.query === undefined || url.searchParams.get(m.query.name) === m.query.value);
+        const reason = codeOf(arg.platform) !== arg.code ? "code" : languageOf(arg.platform) !== arg.language ? "language" : !urlOk ? "url" : null;
+
+        w.__egoGuard = reason === null ? { result: "passed" } : { result: "blocked", reason };
+
+        if (reason !== null) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+      };
+
+      w.__egoGuard = { result: "armed" };
+      w.__egoGuardHandler = handler;
+      window.addEventListener("click", handler, true);
+
+      return true;
+    }
+    case "exists":
+      return doc.querySelector(arg.selector) !== null;
+    case "guardResult": {
+      const w = window as any;
+
+      if (w.__egoGuardHandler !== undefined) {
+        window.removeEventListener("click", w.__egoGuardHandler, true);
+        w.__egoGuardHandler = undefined;
+      }
+
+      const result = w.__egoGuard ?? null;
+
+      w.__egoGuard = undefined;
+
+      return result;
+    }
+    case "markPopup": {
+      const node = [...doc.querySelectorAll(".popup_layer.show")][arg.index];
+
+      // 읽은 뒤 popup이 바뀌었으면 표식을 달지 않는다.
+      if (node === undefined || text(node) !== arg.text) {
+        return false;
+      }
+
+      doc.querySelectorAll(`[data-ego-popup="${arg.kind}"]`).forEach((other) => other.removeAttribute("data-ego-popup"));
+      node.setAttribute("data-ego-popup", arg.kind);
+
+      return true;
+    }
   }
 }
 
 const run = <R>(page: EgoPage, arg: PageOp): Promise<R> => page.evaluate(pageScript, arg) as Promise<R>;
 
+/** `read`가 값을 낼 때까지 `intervalMs`마다 부른다. 횟수로 센다(가짜 page의 대기가 즉시 끝나도 같은 횟수다). */
 async function pollUntil<T>(page: EgoPage, read: () => Promise<T | null>, timeoutMs: number, intervalMs = 500): Promise<T | null> {
-  const deadline = Date.now() + timeoutMs;
+  const attempts = Math.max(1, Math.ceil(timeoutMs / intervalMs));
 
-  for (;;) {
+  for (let attempt = 1; ; attempt += 1) {
     const value = await read();
 
-    if (value !== null) {
+    if (value !== null || attempt >= attempts) {
       return value;
-    }
-
-    if (Date.now() >= deadline) {
-      return null;
     }
 
     await page.waitForTimeout(intervalMs);
   }
+}
+
+/** SWEA popup 가운데 `kind`인 것 하나에 표식을 달고 그 확인 버튼을 누른다. 다른 popup은 누르지 않는다.
+ * 채점 확인(`submit-confirm`)은 여기서 누르지 않는다 — `submitForGrading`만 guard와 함께 누른다. */
+async function clickSweaPopup(page: EgoPage, kind: Exclude<SweaPopup, "submit-confirm" | "other">, timeoutMs: number): Promise<boolean> {
+  const marked = await pollUntil(
+    page,
+    async () => {
+      const texts = await run<string[]>(page, { op: "popupTexts" });
+      const index = texts.findIndex((value) => classifySweaPopup(value) === kind);
+
+      return index >= 0 && (await run<boolean>(page, { op: "markPopup", index, text: texts[index]!, kind })) ? true : null;
+    },
+    timeoutMs
+  );
+
+  if (marked === null) {
+    return false;
+  }
+
+  await page.click(`.popup_layer.show[data-ego-popup="${kind}"] .btn_blue`, { label: `confirm ${kind}` });
+
+  return true;
 }
 
 const EDITOR_SELECTOR: Record<CodingPlatform, string> = {
@@ -360,15 +485,8 @@ async function selectLanguage(page: EgoPage, platform: CodingPlatform, language:
   if (platform === "swea") {
     await page.selectOption("select#sel_lang", LANGUAGE_VALUE.swea[language]);
 
-    // 언어를 바꾸면 "작성 중인 코드가 지워집니다" popup이 뜬다. 확인을 누른 뒤 code를 넣는다(2026-11-30 실측).
-    const popup = await page.waitForSelector(".popup_layer.show .btn_blue", { state: "visible", timeout: 5000 }).then(
-      () => true,
-      () => false
-    );
-
-    if (popup) {
-      await page.click(".popup_layer.show .btn_blue", { label: "confirm language change" });
-    }
+    // 언어를 바꾸면 "작성 중인 코드가 지워집니다" popup이 뜬다. 그 popup만 확인을 누른 뒤 code를 넣는다(2026-11-30 실측).
+    await clickSweaPopup(page, "language-change", 5000);
 
     await page.waitForTimeout(READBACK_MS);
   }
@@ -571,41 +689,81 @@ export interface SubmitGrant {
   /** 저장소(worktree) 루트의 절대 경로. 실행 상태 파일과 fixture를 여기서 읽는다. */
   readonly repoRoot: string;
   readonly runId: string;
-  /** `ego:ticket`이 낸 허가 id. */
-  readonly ticket: string;
+  /** `ego:ticket`이 낸 허가 id. `runStage`에는 없다. */
+  readonly ticket?: string;
+  /** 테스트용. 없으면 `defaultPaths(repoRoot)`. */
+  readonly paths?: StorePaths;
 }
+
+const pathsOf = (grant: SubmitGrant): StorePaths => grant.paths ?? defaultPaths(grant.repoRoot);
 
 export interface SubmitReceipt {
   readonly stage: Stage;
-  /** 이번 실행에서 몇 번째 채점 제출인가. */
+  /** 이번 run에서 몇 번째 채점 제출인가. */
   readonly submissionNumber: number;
+  /** 승인 전체에서 몇 번째 채점 제출인가. */
+  readonly approvalSubmissionNumber: number;
   readonly lines: number;
   readonly codeHash: string;
   /** `npm run -s ego:judge -- <이 값>`. */
   readonly judgeArgs: string;
-  /** LeetCode: 누르기 전 URL의 submission id. 결과가 새로 왔는지 이것과 비교한다. */
-  readonly baselineSubmissionId: string | null;
+  readonly verdict: Verdict | "rate-limited" | "timeout";
+  readonly observation: StageObservation;
   readonly dryRun: { readonly matches: boolean } | null;
 }
 
-/** 채점 제출. 허가를 소비해야만 누른다.
+/** 누르기 직전 page의 code·언어·URL. guard에 그대로 넘긴다. */
+async function snapshotPage(page: EgoPage, platform: CodingPlatform): Promise<{ code: string | null; language: string | null; url: string }> {
+  return { code: await readCode(page, platform), language: (await readLanguage(page, platform)).raw, url: await page.url() };
+}
+
+/** guard를 단 버튼을 누르고 guard의 판정을 돌려준다. `passed`가 아니면 그 click은 page에 닿지 않았다. */
+async function guardedClick(page: EgoPage, clickSelector: string, label: string): Promise<string> {
+  await page.click(clickSelector, { label });
+
+  const result = await run<{ result: string; reason?: string } | null>(page, { op: "guardResult" });
+
+  return result?.result === "passed" ? "passed" : result?.result === "blocked" ? `blocked(${result.reason ?? "?"})` : "click이 버튼에 닿지 않았다";
+}
+
+const SUBMIT_BUTTON: Record<CodingPlatform, { click: string; css: string }> = {
+  // LeetCode는 id가 없다. 접근성 이름으로 잡는다.
+  leetcode: { click: 'loc=css:button[aria-label="Submit"]', css: 'button[aria-label="Submit"]' },
+  // 확인 popup이 없다(2026-11-30 실측).
+  programmers: { click: "#submit-code", css: "#submit-code" },
+  // 누르면 page가 그리는 채점 확인 popup이 뜬다. 채점은 그 확인을 눌러야 시작한다.
+  swea: { click: "#btnf_proposal", css: "#btnf_proposal" }
+};
+
+const SWEA_CONFIRM_CSS = '.popup_layer.show[data-ego-popup="submit-confirm"] .btn_blue';
+
+/** 채점 제출 한 단계: 확인 → 허가 소비 → guard click → 결과 대기 → 관찰 기록 → 결과 닫기.
  *
- * 누르기 전에 다시 본다: page가 허가한 문제인가, 선택된 언어가 허가한 언어인가, editor의 code가
- * 허가한 code(hash)인가. SWEA는 여기서 Run으로 예제와 대조하고(정답 단계는 일치, 오답 단계는 형태만
- * 같고 값이 달라야) 통과해야 누른다. 하나라도 어긋나면 누르지 않고 throw한다. 소비 기록은 누르기
- * **전에** 실행 상태 파일에 쓴다 — 누른 뒤 죽어도 제출 수에 센다. */
-export async function submitForGrading(page: EgoPage, grant: SubmitGrant): Promise<SubmitReceipt> {
-  const stateDir = join(grant.repoRoot, DEFAULT_STATE_DIR);
-  const state = readRunState(stateDir, grant.runId);
+ * 누르기 전에 다시 본다: 확장 설정(지금 다시 읽은 값), 같은 확장·TaskSpace, 문제 page, 언어, editor hash,
+ * Programmers `textarea#code`, SWEA는 dry-run(시작 전에 editor hash를 먼저 본다)과 제출횟수. 하나라도
+ * 어긋나면 누르지 않고 throw한다. 소비는 잠금 안에서 상태 파일을 다시 읽어 한 번만 성공한다. 소비 기록은
+ * 누르기 **전에** 상태 파일과 승인 파일에 쓴다 — 누른 뒤 죽어도 제출 수에 센다.
+ *
+ * 누른 뒤에는 결과 화면의 판정과 기준 뒤 새 toast·Sync History를 관찰해 상태 파일에 남긴다. `wrong` 단계는
+ * 이 관찰(새 오답 판정, 새 toast·항목 없음)이 있어야 다음 허가가 나온다. */
+export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: SubmitGrant): Promise<SubmitReceipt> {
+  const paths = pathsOf(grant);
+  const state = readRunState(paths.stateDir, grant.runId);
   const ticket = state.ticket;
 
-  if (ticket === undefined || ticket.id !== grant.ticket) {
+  if (grant.ticket === undefined || ticket === undefined || ticket.id !== grant.ticket) {
     throw new Error("제출하지 않는다: 이 제출 허가가 실행 상태에 없다. ego:ticket으로 발급받는다.");
   }
 
   const platform = state.platform;
   const plan = STAGE_PLAN[ticket.stage];
+  const matcher = pageMatcher(platform, EGO_PROBLEMS[platform][ticket.problem]);
+  const expectedLanguage = LANGUAGE_VALUE[platform][ticket.language as GradedLanguage];
   let dryRun: { matches: boolean } | null = null;
+
+  // 관찰의 기준은 누르기 전에 잡는다.
+  const seen = new Set((await syncHistory(ext)).map((entry) => entry.id));
+  const baselineToast = await toastProbe(page);
 
   if (platform === "programmers") {
     await closeProgrammersModal(page);
@@ -625,6 +783,13 @@ export async function submitForGrading(page: EgoPage, grant: SubmitGrant): Promi
       throw new Error("제출하지 않는다: SWEA page에 이미 popup이 떠 있다. 닫고 다시 확인한다.");
     }
 
+    // dry-run 전에 editor가 허가한 code인지 본다. 다른 code로 Run하고 끝난 뒤 바꾸는 경로를 막는다.
+    const before = await readCode(page, platform);
+
+    if (before === null || codeHash(before) !== ticket.codeHash) {
+      throw new Error("제출하지 않는다: dry-run 전 editor가 허가한 code가 아니다.");
+    }
+
     const sample = await readSweaSample(page, grant.repoRoot, ticket.problem);
     const verdict = dryRunVerdict(plan.expect === "rejected" ? "rejected" : "accepted", await sweaRunOutput(page, sample.input), sample.expected);
 
@@ -635,7 +800,11 @@ export async function submitForGrading(page: EgoPage, grant: SubmitGrant): Promi
     dryRun = { matches: verdict.matches };
   }
 
-  const code = await readCode(page, platform);
+  const live = await snapshotPage(page, platform);
+
+  if (live.code === null || codeHash(live.code) !== ticket.codeHash) {
+    throw new Error("제출하지 않는다: editor가 허가한 code가 아니다.");
+  }
 
   if (platform === "programmers") {
     // CodeMirror `setValue` 뒤 `textarea#code`는 바로 따라오지 않고 `코드 실행`을 누르면 맞춰진다(2026-11-30 실측).
@@ -647,52 +816,155 @@ export async function submitForGrading(page: EgoPage, grant: SubmitGrant): Promi
     }
   }
 
-  const consumed = consumeTicket(readRunState(stateDir, grant.runId), {
-    ticketId: grant.ticket,
-    liveHash: code === null ? "editor 없음" : codeHash(code),
-    liveLanguage: (await readLanguage(page, platform)).language,
-    onProblemPage: isProblemPage(platform, EGO_PROBLEMS[platform][ticket.problem], await page.url()),
-    now: new Date()
+  const extension = await readExtension(ext);
+  const sweaCount = platform === "swea" ? await readSubmitCount(page) : null;
+
+  if (!(await run<boolean>(page, { op: "exists", selector: SUBMIT_BUTTON[platform].css }))) {
+    throw new Error(`제출하지 않는다: 제출 버튼(${SUBMIT_BUTTON[platform].css})이 없다.`);
+  }
+
+  const consumed = updateRunAndApproval<ReturnType<typeof consumeTicket>>(paths, grant.runId, (current, approval) => {
+    const result = consumeTicket(current, {
+      ticketId: grant.ticket ?? "",
+      liveHash: codeHash(live.code ?? ""),
+      liveLanguage: languageFromControl(platform, live.language),
+      onProblemPage: isProblemPage(platform, EGO_PROBLEMS[platform][ticket.problem], live.url),
+      pageSpaceId: page.spaceId ?? null,
+      extension,
+      sweaCount,
+      approval,
+      now: new Date()
+    });
+
+    return result.ok
+      ? { state: { ...result.state, observation: extension }, approval: result.approval, result }
+      : { result };
   });
 
   if (!consumed.ok) {
     throw new Error(`제출하지 않는다: ${consumed.reason}`);
   }
 
-  // 누르기 전에 적는다.
-  writeRunState(stateDir, consumed.state);
-
-  const baselineSubmissionId = platform === "leetcode" ? leetcodeSubmissionId(await page.url()) : null;
-
-  if (platform === "leetcode") {
-    // id가 없다. 접근성 이름으로 잡는다.
-    await page.click('loc=css:button[aria-label="Submit"]', { label: "submit for grading" });
-  } else if (platform === "programmers") {
-    // 확인 popup이 없다(2026-11-30 실측).
-    await page.click("#submit-code", { label: "submit for grading" });
-  } else {
-    await page.click("#btnf_proposal", { label: "submit for grading" });
-    // 네이티브 confirm이 아니라 page가 그리는 popup("제출 가능 횟수가 1회 감소합니다…")이다. 확인을 직접 누른다.
-    await page.waitForSelector(".popup_layer.show .btn_blue", { state: "visible", timeout: 10_000 });
-    await page.click(".popup_layer.show .btn_blue", { label: "confirm submission" });
+  // guard는 소비에 성공한 호출만 단다. 같은 허가로 겹친 다른 호출이 page의 guard를 건드리지 못한다.
+  if (!(await run<boolean>(page, { op: "armGuard", platform, selector: SUBMIT_BUTTON[platform].css, code: live.code, language: expectedLanguage, matcher }))) {
+    throw new Error("제출 버튼이 사라져 guard를 달지 못했다. 허가는 소비됐고 누르지 않았다. 멈추고 보고한다.");
   }
+
+  const clicked = await guardedClick(page, SUBMIT_BUTTON[platform].click, "submit for grading");
+
+  if (clicked !== "passed") {
+    throw new Error(`채점 제출 click이 guard에 막혔거나 닿지 않았다(${clicked}). 허가는 소비됐고 제출 기록은 남는다. 멈추고 보고한다.`);
+  }
+
+  if (platform === "swea") {
+    // 채점 확인 popup만 고른다. 누르는 순간 guard가 editor·언어·URL을 다시 본다.
+    const index = await pollUntil(
+      page,
+      async () => {
+        const texts = await run<string[]>(page, { op: "popupTexts" });
+        const found = texts.findIndex((value) => classifySweaPopup(value) === "submit-confirm");
+
+        return found >= 0 && (await run<boolean>(page, { op: "markPopup", index: found, text: texts[found]!, kind: "submit-confirm" })) ? found : null;
+      },
+      10_000
+    );
+
+    if (index === null || !(await run<boolean>(page, { op: "armGuard", platform, selector: SWEA_CONFIRM_CSS, code: live.code, language: expectedLanguage, matcher }))) {
+      throw new Error("SWEA 채점 확인 popup을 찾지 못했다. 채점은 시작되지 않았을 수 있지만 허가는 소비됐다. 멈추고 보고한다.");
+    }
+
+    const confirmed = await guardedClick(page, SWEA_CONFIRM_CSS, "confirm submission");
+
+    if (confirmed !== "passed") {
+      throw new Error(`SWEA 채점 확인 click이 guard에 막혔거나 닿지 않았다(${confirmed}). 멈추고 보고한다.`);
+    }
+  }
+
+  const { verdict } = await waitForVerdict(page, platform, { baselineSubmissionId: leetcodeSubmissionId(live.url) });
+  const observed = await observeAfter(page, ext, platform, seen, baselineToast, verdict === "accepted" ? "accepted" : "quiet");
+  const observation: StageObservation = { stage: ticket.stage, verdict, ...observed, at: new Date().toISOString() };
+  const after = updateRunState(paths, grant.runId, (current) => recordObservation(current, observation));
+
+  await dismissVerdict(page, platform);
 
   return {
     stage: ticket.stage,
     submissionNumber: consumed.state.submissions?.length ?? 0,
+    approvalSubmissionNumber: consumed.approval.submissions.length,
     lines: consumed.submission.lines,
     codeHash: consumed.submission.codeHash,
-    judgeArgs: judgeArgs(consumed.state, ticket.stage).join(" "),
-    baselineSubmissionId,
+    judgeArgs: judgeArgs(after, ticket.stage).join(" "),
+    verdict,
+    observation,
     dryRun
   };
+}
+
+/** `run` 단계: 같은 문제에서 Run(채점 없음)하고, 새 Run 결과와 새 toast·Sync History 없음을 관찰해 남긴다.
+ * 이 관찰이 있어야 `wrong` 허가가 나온다. 허가가 필요 없다(채점이 아니다). */
+export async function runStage(page: EgoPage, ext: EgoPage, grant: SubmitGrant): Promise<StageObservation> {
+  const paths = pathsOf(grant);
+  const state = readRunState(paths.stateDir, grant.runId);
+  const platform = state.platform;
+
+  if (!isProblemPage(platform, EGO_PROBLEMS[platform].primary, await page.url())) {
+    throw new Error("run 단계는 기준 문제 page에서 한다.");
+  }
+
+  const seen = new Set((await syncHistory(ext)).map((entry) => entry.id));
+  const baselineToast = await toastProbe(page);
+  const result = await runCode(page, platform, platform === "swea" ? await readSweaSample(page, grant.repoRoot, "primary") : undefined);
+  const observed = await observeAfter(page, ext, platform, seen, baselineToast, "quiet");
+  const observation: StageObservation = {
+    stage: "run",
+    ran: result.fresh,
+    sampleMatches: result.sample?.matches ?? null,
+    ...observed,
+    at: new Date().toISOString()
+  };
+
+  updateRunState(paths, grant.runId, (current) => recordObservation(current, observation));
+
+  return observation;
+}
+
+/** 기준 뒤 새 toast와 Sync History 항목을 모은다. `accepted`는 이 플랫폼의 새 항목이 `syncing`을 벗어날
+ * 때까지(최대 3분), `quiet`는 30초 동안 본다. */
+async function observeAfter(
+  page: EgoPage,
+  ext: EgoPage,
+  platform: CodingPlatform,
+  seen: ReadonlySet<string>,
+  baselineToast: { id: number } | null,
+  mode: "accepted" | "quiet"
+): Promise<{ newToasts: string[]; newHistory: string[] }> {
+  const toasts = new Map<number, string>();
+  let history: { status: string; platform: string }[] = [];
+
+  await pollUntil(
+    page,
+    async () => {
+      const toast = await toastProbe(page);
+
+      if (toast !== null && toast.id !== baselineToast?.id) {
+        toasts.set(toast.id, toast.state ?? "unknown");
+      }
+
+      history = (await syncHistory(ext)).filter((entry) => !seen.has(entry.id));
+
+      return mode === "accepted" && history.some((entry) => entry.platform === platform && entry.status !== "syncing") ? true : null;
+    },
+    mode === "accepted" ? 180_000 : 30_000
+  );
+
+  return { newToasts: [...toasts.values()], newHistory: history.map((entry) => `${entry.platform}:${entry.status}`) };
 }
 
 /** 채점 결과가 화면에 올 때까지 기다린다. 판정은 judge가 하고, 이것은 다음 조작의 시점을 정한다. */
 export async function waitForVerdict(
   page: EgoPage,
   platform: CodingPlatform,
-  receipt: Pick<SubmitReceipt, "baselineSubmissionId">,
+  receipt: { readonly baselineSubmissionId: string | null },
   timeoutMs = 120_000
 ): Promise<{ verdict: Verdict | "rate-limited" | "timeout" }> {
   const read = async (): Promise<Verdict | "rate-limited" | null> => {
@@ -731,8 +1003,8 @@ export async function waitForVerdict(
 export async function dismissVerdict(page: EgoPage, platform: CodingPlatform): Promise<void> {
   if (platform === "programmers") {
     await closeProgrammersModal(page);
-  } else if (platform === "swea" && (await run<string[]>(page, { op: "popupTexts" })).length > 0) {
-    await page.click(".popup_layer.show .btn_blue", { label: "close result" });
+  } else if (platform === "swea" && (await clickSweaPopup(page, "verdict", 500))) {
+    // 결과 layer만 닫는다. 채점 확인 popup이 떠 있어도 누르지 않는다.
     // 확인 뒤 page가 스스로 다시 읽는다. 곧바로 goto하면 ERR_ABORTED가 난다(2026-11-30 실측).
     await page.waitForTimeout(3000);
   }
@@ -751,62 +1023,72 @@ interface ExtensionReply {
   readonly error?: { readonly code?: string };
 }
 
+export type ExtOp = { readonly op: "send"; readonly message: object } | { readonly op: "identity" };
+
+/** 확장 page 안에서 도는 조작. `pageScript`와 같은 이유로 하나의 자족 함수다. */
+export async function extScript(arg: ExtOp): Promise<unknown> {
+  const chromeApi = (globalThis as unknown as {
+    chrome: { runtime: { id: string; sendMessage(value: object): Promise<unknown>; getURL(path: string): string } };
+  }).chrome;
+
+  if (arg.op === "send") {
+    return chromeApi.runtime.sendMessage(arg.message);
+  }
+
+  // 확장은 자기 빌드를 chrome.runtime으로 읽을 수 없어 BUILD_ID를 fetch로 읽는다(ADR 0048).
+  const buildId = (await (await fetch(chromeApi.runtime.getURL("BUILD_ID"))).text()).trim();
+
+  return { id: chromeApi.runtime.id, buildId };
+}
+
 export async function sendToExtension(ext: EgoPage, message: object): Promise<ExtensionReply> {
-  return ext.evaluate(
-    (m: object) =>
-      (globalThis as unknown as { chrome: { runtime: { sendMessage(value: object): Promise<ExtensionReply> } } }).chrome.runtime.sendMessage(m),
-    message
-  );
+  return ext.evaluate(extScript, { op: "send", message } as ExtOp) as Promise<ExtensionReply>;
 }
 
-export interface ConfirmInputs {
-  readonly repository: string | null;
-  readonly branch: string | null;
-  readonly githubConnected: boolean;
-  readonly autoSync: boolean;
-  /** 확장 자신의 token으로 대상 저장소와 run branch를 읽었는가. */
-  readonly appAccess: boolean;
-  /** 실패한 호출의 error code. 문구는 담지 않는다. */
-  readonly errors: readonly string[];
-}
-
-/** `--confirm`·`ego:ticket`에 넘길 값을 확장에서 **되읽는다**. 쓴 응답이 아니라 읽은 값이다. */
-export async function readConfirmInputs(
-  ext: EgoPage,
-  update: { readonly syncRepository: object; readonly syncBranch: { readonly name: string } }
-): Promise<ConfirmInputs> {
+/** 확장 설정을 확장 page에서 직접 읽는다. 쓴 응답이 아니라 읽은 값이다. 실패한 호출의 문구는 담지 않는다. */
+async function readExtension(ext: EgoPage): Promise<ExtensionObservation> {
   const settings = (await sendToExtension(ext, { type: "settings:read" })).data as {
     syncRepository?: { fullName?: string } | null;
     syncBranch?: { name?: string } | null;
     autoSyncEnabled?: boolean;
     isGithubConnected?: boolean;
   };
-  const list = await sendToExtension(ext, { type: "github:branches:list", payload: { repository: update.syncRepository } });
-  const test = await sendToExtension(ext, {
-    type: "github:connection:test",
-    payload: { repository: update.syncRepository, branchName: update.syncBranch.name }
-  });
-  const branches = Array.isArray(list.data) ? (list.data as { name?: string }[]) : [];
+  const repository = settings.syncRepository ?? null;
+  const branch = settings.syncBranch?.name ?? null;
+  let appAccess = false;
+
+  // 확장은 `.env`의 PAT가 아니라 자기 GitHub App token으로 commit한다. 설정된 저장소·branch를 그 token으로
+  // 읽을 수 있어야 한다(둘 다 commit을 만들지 않는다).
+  if (repository !== null && branch !== null) {
+    const list = await sendToExtension(ext, { type: "github:branches:list", payload: { repository } });
+    const test = await sendToExtension(ext, { type: "github:connection:test", payload: { repository, branchName: branch } });
+    const branches = Array.isArray(list.data) ? (list.data as { name?: string }[]) : [];
+
+    appAccess = list.ok === true && test.ok === true && branches.some((entry) => entry.name === branch);
+  }
+
+  const identity = (await ext.evaluate(extScript, { op: "identity" } as ExtOp)) as { id: string; buildId: string };
 
   return {
-    repository: settings.syncRepository?.fullName ?? null,
-    branch: settings.syncBranch?.name ?? null,
-    githubConnected: settings.isGithubConnected === true,
+    repository: repository?.fullName ?? null,
+    branch,
     autoSync: settings.autoSyncEnabled === true,
-    appAccess: list.ok === true && test.ok === true && branches.some((branch) => branch.name === update.syncBranch.name),
-    errors: [list, test].filter((reply) => reply.ok !== true).map((reply) => reply.error?.code ?? "unknown")
+    githubConnected: settings.isGithubConnected === true,
+    appAccess,
+    extensionId: identity.id,
+    buildId: identity.buildId,
+    spaceId: ext.spaceId ?? null,
+    observedAt: new Date().toISOString()
   };
 }
 
-/** `ConfirmInputs`를 CLI 인자로. `ego:preflight --confirm`과 `ego:ticket`이 같은 인자를 받는다. */
-export function confirmArgs(inputs: ConfirmInputs): string {
-  return [
-    "--repository", inputs.repository ?? "",
-    "--branch", inputs.branch ?? "",
-    "--github-connected", String(inputs.githubConnected),
-    "--app-access", String(inputs.appAccess),
-    "--auto-sync", String(inputs.autoSync)
-  ].join(" ");
+/** 확장 설정을 직접 읽어 실행 상태에 남긴다. `ego:preflight --confirm`과 `ego:ticket`은 이 관찰만 쓴다(60초 안). */
+export async function observeExtension(ext: EgoPage, grant: SubmitGrant): Promise<ExtensionObservation> {
+  const observation = await readExtension(ext);
+
+  updateRunState(pathsOf(grant), grant.runId, (state) => ({ ...state, observation }));
+
+  return observation;
 }
 
 /** Sync History의 요약. 제출·Run 전 id를 기준으로 잡고, 뒤에 새 항목만 본다. */
