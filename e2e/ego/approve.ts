@@ -2,7 +2,8 @@
  *
  * 사용자가 실제로 승인했는지는 이 CLI가 알 수 없다. 그 확인은 `/ego-qa` skill의 메인 세션 규칙이 맡는다. 이
  * CLI가 막는 것은 실수로 예산을 다시 여는 경로다.
- * - 같은 플랫폼에 아직 다 쓰지 않은 승인이 있으면 만들지 않는다. 그 승인으로 preflight를 다시 한다
+ * - 같은 플랫폼에 아직 다 쓰지 않은 승인이 있으면 `--supersedes` 없이는 만들지 않는다. 그 승인으로 preflight를 다시 한다.
+ *   예산이 모자라 사용자가 새로 승인했다면 `--supersedes`로 대체하고, 앞 승인은 닫힌다(`closedAt`·`supersededBy`)
  * - 앞 승인이 있으면 `--supersedes <가장 최근 승인 id>`와 `--reason`이 있어야 하고, 둘 다 승인 파일(장부)에 남는다
  *
  * 승인은 플랫폼 하나, 채점 제출 상한(`SUBMIT_CAP`), SWEA는 승인 당시 문제별 `제출횟수 N`을 담는다. preflight가
@@ -35,22 +36,21 @@ export function createApproval(
   now: Date,
   suffix: string,
   ledger: ApprovalLedger = {}
-): { ok: true; approval: Approval } | { ok: false; reason: string } {
+): { ok: true; approval: Approval; closed?: Approval } | { ok: false; reason: string } {
   if (!isCodingPlatform(platform)) {
     return { ok: false, reason: `지원하지 않는 플랫폼이다: ${platform}` };
   }
 
   const previous = (ledger.existing ?? []).filter((approval) => approval.platform === platform);
-  const open = previous.find((approval) => approval.submissions.length < approval.cap);
+  const open = previous.find((approval) => approval.closedAt === undefined && approval.submissions.length < approval.cap);
+  const latest = [...previous].sort((left, right) => left.createdAt.localeCompare(right.createdAt)).at(-1);
 
-  if (open !== undefined) {
+  if (open !== undefined && (ledger.supersedes !== open.approvalId || open.approvalId !== latest?.approvalId || (ledger.reason ?? "").trim() === "")) {
     return {
       ok: false,
-      reason: `${platform}에 아직 다 쓰지 않은 승인 ${open.approvalId}(${open.submissions.length}/${open.cap})이 있다. 새 승인을 만들지 않고 그 승인으로 preflight를 다시 한다.`
+      reason: `${platform}에 아직 다 쓰지 않은 승인 ${open.approvalId}(${open.submissions.length}/${open.cap})이 있다. 새 승인을 만들지 않고 그 승인으로 preflight를 다시 한다. 예산이 모자라 사용자가 새로 승인했다면 --supersedes ${open.approvalId}와 --reason으로 대체한다(앞 승인은 닫힌다).`
     };
   }
-
-  const latest = [...previous].sort((left, right) => left.createdAt.localeCompare(right.createdAt)).at(-1);
 
   if (latest !== undefined && (ledger.supersedes !== latest.approvalId || (ledger.reason ?? "").trim() === "")) {
     return {
@@ -69,8 +69,11 @@ export function createApproval(
     submissions: []
   };
 
+  const closed: { closed?: Approval } =
+    open === undefined || latest === undefined ? {} : { closed: { ...latest, closedAt: now.toISOString(), supersededBy: base.approvalId } };
+
   if (platform !== "swea") {
-    return sweaCounts.length === 0 ? { ok: true, approval: base } : { ok: false, reason: "--swea-count는 SWEA 승인에만 쓴다." };
+    return sweaCounts.length === 0 ? { ok: true, approval: base, ...closed } : { ok: false, reason: "--swea-count는 SWEA 승인에만 쓴다." };
   }
 
   const counts: Record<string, number> = {};
@@ -92,7 +95,7 @@ export function createApproval(
     return { ok: false, reason: `SWEA 승인은 두 문제(${needed.join(", ")})의 승인 당시 제출횟수를 모두, 그것만 담는다.` };
   }
 
-  return { ok: true, approval: { ...base, sweaCounts: counts } };
+  return { ok: true, approval: { ...base, sweaCounts: counts }, ...closed };
 }
 
 function main(): void {
@@ -114,6 +117,10 @@ function main(): void {
     });
 
     if (created.ok) {
+      if (created.closed !== undefined) {
+        writeApproval(paths.approvalDir, created.closed);
+      }
+
       writeApproval(paths.approvalDir, created.approval);
     }
 

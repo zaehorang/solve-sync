@@ -119,6 +119,10 @@ function blocked(state: RunState, stage: Stage, approval: Approval | null): stri
     return `승인의 플랫폼(${approval.platform})이 이 run(${state.platform})과 다르다.`;
   }
 
+  if (approval.closedAt !== undefined) {
+    return `승인 ${approval.approvalId}은 ${approval.supersededBy ?? "새 승인"}으로 대체되어 닫혔다. 새 승인으로 preflight를 다시 한다.`;
+  }
+
   if (approval.submissions.length >= approval.cap) {
     return `승인 ${approval.approvalId}의 채점 제출 상한(${approval.cap})에 닿았다(모든 run 합계 ${approval.submissions.length}). 새 승인이 필요하다.`;
   }

@@ -34,7 +34,7 @@ click 직전과 SWEA 채점 확인 직전에는 다음을 다시 본다.
 - 앞 결과 modal이 닫히지 않은 경우
 - Sync History를 읽지 못한 경우
 
-`ego:approve`는 같은 플랫폼에 아직 다 쓰지 않은 승인이 있으면 새 승인을 만들지 않는다. 앞 승인이 있으면 `--supersedes <가장 최근 승인 id>`와 `--reason`을 요구해 승인 파일에 남긴다. 사용자가 실제로 승인했는지는 CLI가 알 수 없으므로 그 확인은 `/ego-qa` skill의 메인 세션 규칙이 맡는다.
+`ego:approve`는 같은 플랫폼에 아직 다 쓰지 않은 승인이 있으면 `--supersedes` 없이는 새 승인을 만들지 않는다. 예산이 모자라 사용자가 새로 승인하면 메인 세션이 `--supersedes <가장 최근 승인 id> --reason`으로 대체하고, 앞 승인은 닫힌다(`closedAt`·`supersededBy`). 닫힌 승인으로는 preflight·허가 발급·소비가 모두 거부된다(`submitGate.ts` `blocked`, `preflight.ts`). 앞 승인이 있으면 `--supersedes <가장 최근 승인 id>`와 `--reason`을 요구해 승인 파일에 남긴다. 사용자가 실제로 승인했는지는 CLI가 알 수 없으므로 그 확인은 `/ego-qa` skill의 메인 세션 규칙이 맡는다.
 
 **위협 모델.** 이 gate가 막는 것은 **협조적이고 순차로 도는 QA 에이전트의 실수와 page 상태의 변화**다. 예를 들면 이런 것이다.
 

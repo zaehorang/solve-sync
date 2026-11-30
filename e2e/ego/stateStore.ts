@@ -144,6 +144,9 @@ export interface Approval {
   /** 앞 승인이 있었으면 그 id와 새 승인이 필요한 이유. 장부로 남는다(`ego:approve`). */
   readonly supersedes?: string;
   readonly reason?: string;
+  /** 새 승인이 이 승인을 대체해 닫았다. 닫힌 승인으로는 preflight·허가·소비가 모두 거부된다. */
+  readonly closedAt?: string;
+  readonly supersededBy?: string;
   readonly submissions: readonly ApprovalSubmission[];
 }
 
