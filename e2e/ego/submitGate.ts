@@ -53,6 +53,10 @@ export function stageObservationProblem(state: RunState, stage: Stage): string |
 
   const list = (state.observations ?? []).filter((observation) => observation.stage === stage);
 
+  if (list.some((observation) => observation.error !== undefined)) {
+    return `${stage} 관찰이 실패했다(${list.find((observation) => observation.error !== undefined)?.error}). 관찰하지 못한 것은 통과가 아니다.`;
+  }
+
   if (list.some((observation) => observation.newToasts.length > 0 || observation.newHistory.length > 0)) {
     return `${stage}에서 새 toast나 Sync History 항목이 생겼다. 공통 계약 위반이라 멈춘다.`;
   }
@@ -122,7 +126,26 @@ function blocked(state: RunState, stage: Stage, approval: Approval | null): stri
   return null;
 }
 
-/** 스크립트가 읽은 확장 설정이 이번 run을 가리키고 제출해도 되는 상태인가. 아니면 사유. */
+export type ExtensionSettings = Pick<ExtensionObservation, "repository" | "branch" | "autoSync" | "githubConnected">;
+
+/** 확장 설정(`settings:read`만으로 읽는 값)이 이번 run을 가리키고 제출해도 되는 상태인가. click 직전 다시 읽은 값을 본다. */
+export function settingsProblem(state: RunState, settings: ExtensionSettings): string | null {
+  if (settings.repository?.toLowerCase() !== state.repository.toLowerCase() || settings.branch !== state.branch) {
+    return "확장의 Sync Repository·Sync Branch가 이번 run이 아니다.";
+  }
+
+  if (!settings.githubConnected) {
+    return "확장이 GitHub에 연결돼 있지 않다.";
+  }
+
+  if (!settings.autoSync) {
+    return "Auto Sync가 꺼져 있다. 제출 직전에는 켜져 있어야 한다.";
+  }
+
+  return null;
+}
+
+/** 스크립트가 읽은 확장 관찰이 이번 run을 가리키고 제출해도 되는 상태인가. 아니면 사유. */
 export function extensionProblem(state: RunState, observation: ExtensionObservation | undefined): string | null {
   if (observation === undefined) {
     return "스크립트가 확장에서 직접 읽은 설정(observeExtension)이 없다.";
@@ -132,20 +155,19 @@ export function extensionProblem(state: RunState, observation: ExtensionObservat
     return `확장이 로드한 빌드(${observation.buildId})가 이 run의 빌드(${state.buildId})가 아니다.`;
   }
 
-  if (observation.repository?.toLowerCase() !== state.repository.toLowerCase() || observation.branch !== state.branch) {
-    return "확장의 Sync Repository·Sync Branch가 이번 run이 아니다.";
+  // TaskSpace를 읽지 못하면 문제 page가 같은 profile인지 알 수 없다. null끼리 같다고 보지 않는다.
+  if (observation.spaceId === null) {
+    return "확장 page의 TaskSpace를 읽지 못했다.";
   }
 
-  if (!observation.githubConnected) {
-    return "확장이 GitHub에 연결돼 있지 않다.";
+  const settings = settingsProblem(state, observation);
+
+  if (settings !== null) {
+    return settings;
   }
 
   if (!observation.appAccess) {
     return "확장 자신의 token으로 저장소·run branch를 읽지 못했다(App 설치 범위).";
-  }
-
-  if (!observation.autoSync) {
-    return "Auto Sync가 꺼져 있다. 제출 직전에는 켜져 있어야 한다.";
   }
 
   return null;
@@ -270,7 +292,13 @@ export function consumeTicket(
     return { ok: false, reason: `발급 뒤 확장 설정이 바뀌었다: ${extension}` };
   }
 
-  if (input.extension.extensionId !== ticket.extensionId || input.extension.spaceId !== ticket.spaceId || input.pageSpaceId !== ticket.spaceId) {
+  if (
+    ticket.spaceId === null ||
+    input.pageSpaceId === null ||
+    input.extension.extensionId !== ticket.extensionId ||
+    input.extension.spaceId !== ticket.spaceId ||
+    input.pageSpaceId !== ticket.spaceId
+  ) {
     return { ok: false, reason: "허가를 발급할 때와 다른 확장·TaskSpace다. 문제 page와 확장 page는 같은 TaskSpace(QA profile)여야 한다." };
   }
 

@@ -128,7 +128,7 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 | 명령 | 하는 일 |
 |---|---|
-| `npm run -s ego:approve -- --platform <p> [--swea-count <contestProbId>=<N> ...]` | **메인 세션이 사용자 승인을 받은 뒤에만.** 승인 파일(`~/.solve-sync-ego/approvals/`, worktree 밖)을 만든다. 상한 6, SWEA는 승인 당시 두 문제의 `제출횟수 N`. 이 승인으로 만든 모든 run의 채점 제출이 여기 합산된다 |
+| `npm run -s ego:approve -- --platform <p> [--swea-count <contestProbId>=<N> ...] [--supersedes <id> --reason "<…>"]` | **메인 세션이 사용자 승인을 받은 뒤에만**(사용자 승인 확인은 skill의 메인 세션 규칙이 맡는다. CLI는 알 수 없다). 승인 파일(`~/.solve-sync-ego/approvals/`, worktree 밖)을 만든다. 상한 6, SWEA는 승인 당시 두 문제의 `제출횟수 N`. 이 승인으로 만든 모든 run의 채점 제출이 여기 합산된다. 같은 플랫폼에 다 쓰지 않은 승인이 있으면 거부하고, 앞 승인이 있으면 `--supersedes`(가장 최근 승인)와 `--reason`을 요구해 장부에 남긴다 |
 | `npm run -s ego:build` | **항상 build한 뒤** `~/.solve-sync-ego/dist`로 mirror → `BUILD_ID` 기록. 대상은 이 경로 하나뿐이고 symlink는 거부한다. 이전 빌드를 재사용하는 옵션은 없다 |
 | `npm run -s ego:preflight -- --platform <p> --loaded-build-id "<확장이 읽은 값>" --approval <id>` | 승인(플랫폼·남은 예산), Verification Repository(표식 파일 포함), 로드된 빌드 확인 → run branch·nonce·상태 파일 생성. 실패하면 "제출하지 않는다" |
 | `npm run -s ego:preflight -- --confirm --run <id> [--require-auto-sync]` | ego 스크립트의 `observeExtension`이 확장에서 직접 읽어 상태 파일에 남긴 설정(60초 안, 이 run의 빌드)이 **지금 저장소의 표식**과 이번 run branch에 맞는지, 확장 자신의 token으로 저장소에 접근되는지 확인. 호출자는 값을 넘기지 않는다 |
@@ -154,15 +154,18 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 |---|---|
 | 발급(`ego:ticket`) | 스크립트의 확장 관찰이 없음·60초보다 오래됨·다른 빌드·run branch가 아님·Auto Sync·GitHub 연결·App 접근 중 하나가 거짓, 그 관찰로 한 `--confirm --require-auto-sync`가 방금 통과하지 않음, 앞 단계 중 judge를 통과하지 않은 것, `run`·`wrong`의 관찰 기록 없음(새 Run 결과·새 오답 판정) 또는 새 toast·Sync History가 생김, 실패한 judge가 하나라도 있음, 이 단계를 이미 제출함, 이 run 또는 **승인 전체**의 제출이 상한(6)에 닿음, code에 nonce가 없음, `accepted-repeat` code가 첫 Accepted와 다름, `wrong` code가 첫 Accepted와 같음 |
 | 소비(`submitForGrading`, 누르기 직전) | 허가 id가 다르거나 이미 씀(잠금 안에서 다시 읽어 한 번만 성공), 만료(5분), 지금 다시 읽은 확장 설정이 위 조건에 어긋남, 허가 때와 다른 확장·TaskSpace(문제 page도 같은 TaskSpace여야 한다), 다른 문제의 page, 언어가 다름, editor code의 hash가 허가와 다름, Programmers `textarea#code`(확장이 읽는 값)가 허가와 다름, SWEA는 dry-run 전 editor hash·dry-run 결과·page 제출횟수(승인 당시 값 + 승인의 그 문제 제출 수), LeetCode rate limit 문구가 떠 있음 |
-| click 순간(page 안 guard) | editor code·언어·URL이 소비 때 본 값과 다름. window capture 단계에서 click을 막는다. SWEA는 채점 확인 click에도 단다 |
+| click 직전 | 확장 설정을 다시 읽어 Auto Sync·GitHub 연결·저장소·branch가 어긋남(확장 확인의 GitHub 요청을 기다리는 사이 바뀐 것), SWEA 채점 확인 전에는 허가 만료와 같은 설정 확인도 한다 |
+| click 순간(page 안 guard) | editor code·언어·URL이 소비 때 본 값과 다름, Programmers `textarea#code`가 다름, SWEA `input#contestProbId`가 허가한 문제가 아님, SWEA popup 버튼이면 click 순간 그 popup의 종류가 다름. window capture 단계에서 click을 막는다 |
+| 관찰 | Programmers Run이 끝나지 않음(값이 빈 `실행 결과 〉` 줄이 남음), 앞 결과 modal이 닫히지 않음(제출하지 않는다), 결과 title이 새로 그려지지 않음, Sync History를 읽지 못함. 모두 통과가 아니다 |
 
-소비 기록은 누르기 **전에** 상태 파일과 승인 파일에 쓴다. 누른 뒤 스크립트가 죽어도 그 제출은 센다. 판정이 실패한 뒤 다시 judge해 통과해도 실패 기록은 지워지지 않는다 — 판정이 실패하면 멈추는 것이 규칙이기 때문이다. SWEA의 세 popup(채점 확인, 언어 변경, 결과)은 같은 확인 버튼을 가지므로 함수마다 text로 자기 popup을 가린 뒤에만 누른다.
+위협 모델은 ADR 0049에 있다. 이 gate는 협조적이고 순차로 도는 QA 에이전트의 실수와 page 상태 변화를 막는다. 악의적인 경합은 막지 않는다. 소비 기록은 누르기 **전에** 상태 파일과 승인 파일에 쓴다. 누른 뒤 스크립트가 죽어도 그 제출은 센다. 판정이 실패한 뒤 다시 judge해 통과해도 실패 기록은 지워지지 않는다 — 판정이 실패하면 멈추는 것이 규칙이기 때문이다. SWEA의 세 popup(채점 확인, 언어 변경, 결과)은 같은 확인 버튼을 가지므로 함수마다 text로 자기 popup을 가린 뒤에만 누른다.
 
 **근거의 범위.**
 
 - 2026-11-30 LeetCode·Programmers에서 이 함수로 확인했다: page 열기, 언어 선택, code 넣기·되읽기, Run(채점 제출 없이).
 - 아직 이 함수로 돌지 않았다: 채점 클릭 이후(guard, 결과 대기, 결과 닫기, 관찰)와 SWEA 전 구간. 이 부분은 A2 조작 기록과 [`docs/platforms/`](platforms/)의 실측값을 따랐을 뿐이다. 첫 재현 실행이 처음 확인한다.
 - 가짜 page 테스트(`pageOps.test.ts`)는 판단과 순서를 검사한다. `pageScript`를 실행하지 않으므로 selector의 근거가 아니다.
+- page 안 guard와 SWEA popup 판정은 happy-dom에서 실제 `pageScript`를 돌려 검사한다(`pageScript.dom.test.ts`). DOM 뼈대는 실측을 따라 지었지만 실측은 아니다.
 
 ### 단계별 기댓값
 

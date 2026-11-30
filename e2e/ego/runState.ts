@@ -57,6 +57,8 @@ export interface StageObservation {
   readonly newToasts: readonly string[];
   /** 기준 뒤에 새로 생긴 Sync History 항목의 상태. */
   readonly newHistory: readonly string[];
+  /** 관찰하지 못했으면 그 사유(Sync History 읽기 실패 등). 있으면 통과가 아니다. */
+  readonly error?: string;
   readonly at: string;
 }
 

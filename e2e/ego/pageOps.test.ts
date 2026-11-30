@@ -81,6 +81,10 @@ class FakePage implements EgoPage {
   async click(selector: string): Promise<void> {
     this.clicks.push(selector);
 
+    if (selector === "#modal-dialog button.close") {
+      this.verdictText = null;
+    }
+
     if (selector === "#btnf_proposal" && this.guardPasses(selector)) {
       this.popups = [SUBMIT_CONFIRM];
     }
@@ -143,7 +147,7 @@ class FakePage implements EgoPage {
       case "readLanguage":
         return this.language;
       case "programmersModal":
-        return { shown: false, title: null };
+        return { shown: this.verdictText !== null && this.platform === "programmers", title: "정답입니다!", fresh: true };
       case "popupTexts":
         return this.shownPopups();
       case "markPopup":
@@ -156,6 +160,8 @@ class FakePage implements EgoPage {
         return true;
       case "sweaPrepareRun":
         return 1;
+      case "sweaRunDone":
+        return true;
       case "sweaRunOutput":
         return this.sweaOutput;
       case "leetcodeRateLimit":
@@ -168,8 +174,12 @@ class FakePage implements EgoPage {
         return this.toast;
       case "exists":
         return true;
+      case "sweaContestProbId":
+        return new URL(this.location).searchParams.get("contestProbId");
+      case "markModalTitle":
+        return true;
       case "armGuard":
-        this.guard = { selector: op.selector, code: op.code, language: op.language };
+        this.guard = { selector: op.selector, code: op.code ?? this.editorCode, language: op.language ?? this.language };
         this.guardResult = { result: "armed" };
 
         return true;
@@ -396,7 +406,8 @@ describe("submitForGrading", () => {
 
     page.textarea = CODE;
     await submitForGrading(page, new FakeExt(), grant);
-    expect(page.clicks).toEqual(["#submit-code"]);
+    // 제출 뒤 결과 modal을 닫는다.
+    expect(page.clicks).toEqual(["#submit-code", "#modal-dialog button.close"]);
   });
 
   it("SWEA는 Run이 예제와 다르면 누르지 않고, 같으면 Run → 제출 → 채점 확인 → 결과 닫기 순서로 자기 popup만 누른다", async () => {

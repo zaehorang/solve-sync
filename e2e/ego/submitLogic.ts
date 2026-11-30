@@ -186,7 +186,7 @@ export function isProblemPage(platform: CodingPlatform, problem: EgoProblem, url
 }
 
 /** SWEA page가 그리는 popup(`.popup_layer.show`)의 종류. 모두 같은 `.btn_blue` 확인 버튼을 가지므로 누르기
- * 전에 자기 popup인지 text로 가린다.
+ * 전에 자기 popup인지 text로 가린다. click 순간에도 page 안 guard가 `SWEA_POPUP_RULES`로 다시 가린다.
  *
  * - `submit-confirm`: "제출 가능 횟수가 1회 감소합니다. 정말로 제출하시겠습니까?"(2026-08-25 실측, `docs/platforms/SWEA.md`). 이것을
  *   누르면 채점 제출이 된다. 소비한 허가의 제출 경로만 누른다
@@ -194,18 +194,39 @@ export function isProblemPage(platform: CodingPlatform, problem: EgoProblem, url
  * - `verdict`: 결과 layer(`classifyVerdict`가 accepted·rejected로 읽는 것) */
 export type SweaPopup = "submit-confirm" | "language-change" | "verdict" | "other";
 
+export interface PopupRule {
+  readonly kind: Exclude<SweaPopup, "other">;
+  readonly startsWith: readonly string[];
+  readonly includes: readonly string[];
+}
+
+/** 순서대로 처음 맞는 규칙이 popup의 종류다. page 안 click guard도 이 값을 받아 click 순간에 같은 판정을 한다. */
+export const SWEA_POPUP_RULES: readonly PopupRule[] = [
+  { kind: "verdict", startsWith: ["축하합니다. Pass입니다."], includes: ["fail 입니다"] },
+  { kind: "submit-confirm", startsWith: [], includes: ["제출 가능 횟수가 1회 감소"] },
+  { kind: "language-change", startsWith: [], includes: ["언어 변경 시 작성 중인 코드가 지워집니다"] }
+];
+
 export function classifySweaPopup(text: string): SweaPopup {
-  const value = text.replace(/\u00a0/gu, " ");
+  const value = text.replace(/\u00a0/gu, " ").trim();
+  const rule = SWEA_POPUP_RULES.find(
+    (candidate) => candidate.startsWith.some((prefix) => value.startsWith(prefix)) || candidate.includes.some((part) => value.includes(part))
+  );
 
-  if (classifyVerdict("swea", value) !== "other") {
-    return "verdict";
-  }
+  return rule?.kind ?? "other";
+}
 
-  if (value.includes("제출 가능 횟수가 1회 감소")) {
-    return "submit-confirm";
-  }
+/** Programmers `#output`의 Run이 끝났는가. 실행 중에는 테스트마다 값이 빈 `실행 결과 〉` 줄이 있고, 끝나면 값이
+ * 채워진다(2026-11-30 실측: 정답 code와 컴파일 오류 code 둘 다). 오류면 그 줄 자체가 없다. */
+export function programmersRunFinished(text: string): boolean {
+  return text
+    .replace(/\u00a0/gu, " ")
+    .split("\n")
+    .every((line) => {
+      const match = /^\s*실행 결과\s*〉(.*)$/u.exec(line);
 
-  return value.includes("언어 변경 시 작성 중인 코드가 지워집니다") ? "language-change" : "other";
+      return match === null || match[1]!.trim() !== "";
+    });
 }
 
 export type Verdict = "accepted" | "rejected" | "other";

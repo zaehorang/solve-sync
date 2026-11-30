@@ -23,7 +23,11 @@ description: ego 브라우저로 LeetCode·Programmers·SWEA 실제 제출 QA(�
 ```bash
 npm run -s ego:approve -- --platform <platform>                                                   # leetcode·programmers
 npm run -s ego:approve -- --platform swea --swea-count AV134DPqAA8CFAYh=<N> --swea-count AV5QSEhaA5sDFAUq=<N>   # 승인 직전 page의 N
+# 그 플랫폼에 앞 승인이 있으면(다 쓴 것만 허용된다):
+npm run -s ego:approve -- --platform <platform> --supersedes <가장 최근 승인 id> --reason "<사용자가 새로 승인한 내용과 날짜>"
 ```
+
+**`ego:approve`는 메인 세션만, 사용자의 명시적 승인을 받은 직후에만 부른다.** CLI는 사용자가 승인했는지 알 수 없다. 그 확인은 이 규칙이 맡는다. QA 에이전트는 부르지 않는다. 같은 플랫폼에 아직 다 쓰지 않은 승인이 있으면 CLI가 거부한다. 그때는 새 승인을 만들지 않고 그 승인으로 preflight를 다시 한다.
 
 승인 파일은 `~/.solve-sync-ego/approvals/`(worktree 밖)에 있고, 그 승인으로 만든 **모든 run의 채점 제출이 합산**된다. 실행이 중간에 끊겨 새 run을 만들어도 남은 예산만 쓴다. 예산이 모자라면 새 승인을 받는다.
 

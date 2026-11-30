@@ -10,7 +10,7 @@
  *
  * ego-browser의 Node 런타임에서도 import된다. 값 import는 Node 내장 모듈과 `./runState`뿐이다.
  */
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -37,9 +37,39 @@ const sleep = (ms: number): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
+/** 잠금 파일 주인 프로세스가 살아 있는가. 주인을 알 수 없으면 `null`(살아 있다고 본다). 같은 기계 안에서만 맞다. */
+function lockOwnerAlive(lockPath: string): boolean | null {
+  let raw: string;
+
+  try {
+    raw = readFileSync(lockPath, "utf8");
+  } catch {
+    return null;
+  }
+
+  const pid = Number(/^(\d+) /u.exec(raw)?.[1]);
+
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return null;
+  }
+
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+
+    return code === "ESRCH" ? false : code === "EPERM" ? true : null;
+  }
+}
+
 /** 잠금을 잡고 `fn`을 부른다. 잠금 파일은 `wx`로 만들어 한 프로세스만 성공한다.
  *
- * 잠금 안의 일은 밀리초 단위다. `staleMs`보다 오래된 잠금은 죽은 프로세스가 남긴 것으로 보고 지운다. */
+ * 잠금 안의 일은 밀리초 단위다. 잠금은 `staleMs`보다 오래됐고 **주인 pid가 죽은 것이 확인될 때만** 치운다.
+ * 살아 있는 주인이 오래 멈춘 잠금, 주인을 알 수 없는 잠금, 확인·삭제가 실패하는 잠금은 기다리다 timeout으로
+ * 실패한다(진행하지 않는다). 여러 프로세스가 동시에 같은 죽은 잠금을 치우는 경합은 막지 않는다 — 이 잠금은
+ * 협조적으로 순차 실행되는 QA를 위한 것이다(ADR 0049). */
 export function withLock<T>(lockPath: string, fn: () => T, options: { timeoutMs?: number; staleMs?: number } = {}): T {
   const timeoutMs = options.timeoutMs ?? 10_000;
   const staleMs = options.staleMs ?? 30_000;
@@ -59,13 +89,21 @@ export function withLock<T>(lockPath: string, fn: () => T, options: { timeoutMs?
         throw error;
       }
 
+      let stale = false;
+
       try {
-        if (Date.now() - statSync(lockPath).mtimeMs > staleMs) {
-          rmSync(lockPath, { force: true });
-          continue;
-        }
+        stale = Date.now() - statSync(lockPath).mtimeMs > staleMs && lockOwnerAlive(lockPath) === false;
       } catch {
-        continue;
+        stale = false;
+      }
+
+      if (stale) {
+        try {
+          rmSync(lockPath);
+          continue;
+        } catch {
+          // 지우지 못하면 기다린다. 아래 timeout 검사를 건너뛰지 않는다.
+        }
       }
 
       if (Date.now() > deadline) {
@@ -103,7 +141,21 @@ export interface Approval {
   /** SWEA만: 승인 당시 page의 `제출횟수 N/99`의 N. key는 contestProbId. */
   readonly sweaCounts?: Readonly<Record<string, number>>;
   readonly createdAt: string;
+  /** 앞 승인이 있었으면 그 id와 새 승인이 필요한 이유. 장부로 남는다(`ego:approve`). */
+  readonly supersedes?: string;
+  readonly reason?: string;
   readonly submissions: readonly ApprovalSubmission[];
+}
+
+/** 승인 디렉터리의 모든 승인. 읽을 수 없는 파일은 throw한다(장부가 깨졌으면 새 승인을 내지 않는다). */
+export function listApprovals(dir: string): Approval[] {
+  if (!existsSync(dir)) {
+    return [];
+  }
+
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => readApproval(dir, name.slice(0, -".json".length)));
 }
 
 export interface ApprovalSubmission extends SubmissionRecord {

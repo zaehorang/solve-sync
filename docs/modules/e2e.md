@@ -48,11 +48,13 @@ npm run build && npm run e2e
 - 주의: 제출 허가는 발급과 소비 두 문이다. 소비 기록은 버튼을 누르기 전에 상태 파일과 승인 파일에 쓴다. 순서를 바꾸면 누른 뒤 스크립트가 죽었을 때 제출을 세지 못해 상한을 넘길 수 있다.
 - 주의: 상태 파일과 승인 파일은 `stateStore.ts`의 `updateRunState`·`updateRunAndApproval`로만 고친다. 잠금 안에서 **다시 읽고** 고쳐 쓴다. 함수 앞에서 읽어 둔 상태를 나중에 통째로 쓰면, 그사이 다른 프로세스가 소비한 허가가 되살아난다(PR #134 리뷰가 재현). 잠금 안의 일은 동기 함수로 둔다 — await를 넣으면 잠금을 오래 잡는다.
 - 주의: 승인 파일과 잠금은 worktree 밖 `~/.solve-sync-ego/`에 있다. worktree를 바꿔도 같은 승인의 제출이 합산되게 하려는 것이다. 테스트는 `StorePaths`를 넘겨 임시 디렉터리를 쓴다.
+- 주의: 잠금은 오래됐고 주인 pid가 죽은 것이 확인될 때만 치운다(`process.kill(pid, 0)`이 ESRCH). 주인을 알 수 없으면 기다리다 timeout으로 실패한다. 같은 기계 안에서만 맞다.
+- 주의: page 안 guard·popup 판정을 바꾸면 [`pageScript.dom.test.ts`](../../e2e/ego/pageScript.dom.test.ts)에 회귀를 더한다. 이 파일은 happy-dom에서 실제 `pageScript`를 돌리고 click을 진짜 DOM 이벤트로 보낸다. `pageOps.test.ts`의 가짜 page는 `op`에 답할 뿐이라 page 안 실패를 놓친다.
 - 주의: page 안 click guard(`armGuard`)는 허가 소비에 성공한 호출만 단다. 먼저 달면 같은 허가로 겹친 다른 호출의 정리가 guard를 지워, 이긴 호출의 click이 guard 없이 나간다(가짜 page 테스트가 잡았다).
 - 주의: ego QA 스크립트는 code 원문, 문제 본문, token을 출력하지 않는다. 판정 실패 메시지에도 줄 수와 commit message(문제 제목·언어·revision)만 담는다. 출력을 늘릴 때 이 경계를 지킨다.
 
 ## Dependencies
-- imports: 확장은 `dist/`의 빌드 산출물을 load한다. 검증 보조용으로 `src/shared`의 policy·storage 값과 content의 Adapter helper·bridge protocol을 직접 import하는 곳이 있다. Playwright.
+- imports: 확장은 `dist/`의 빌드 산출물을 load한다. ego 단위 테스트의 가짜 DOM은 devDependency `happy-dom`이다(ego 런타임은 쓰지 않는다). 검증 보조용으로 `src/shared`의 policy·storage 값과 content의 Adapter helper·bridge protocol을 직접 import하는 곳이 있다. Playwright.
 - imported by: 없다. vite 진입점에 걸리지 않아 확장 번들에 절대 포함되지 않으므로, 제품이 쓰지 않는 selector가 여기에만 존재할 수 있다.
 - 타입: [`tsconfig.json`](../../e2e/tsconfig.json)으로 따로 검사한다. root `tsconfig.json`은 `types: ["chrome", "vitest/globals"]`라 Playwright 타입과 한 program에 섞을 수 없다.
 - 계약 문서: [실행 절차와 계층](../E2E.md), [Coding Platform 공통 계약](../platforms/README.md), [Manual Validation](../MANUAL_VALIDATION.md)

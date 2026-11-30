@@ -27,11 +27,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { CodingPlatform } from "../../src/shared/types";
-import { readRunState, type ExtensionObservation, type StageObservation } from "./runState";
+import { readRunState, type ExtensionObservation, type RunState, type StageObservation } from "./runState";
 import { EGO_PROBLEMS, STAGE_PLAN, type ProblemRole, type Stage } from "./stages";
 import { defaultPaths, updateRunAndApproval, updateRunState, type StorePaths } from "./stateStore";
-import { consumeTicket, judgeArgs, recordObservation } from "./submitGate";
+import { consumeTicket, judgeArgs, recordObservation, settingsProblem, type ExtensionSettings } from "./submitGate";
 import {
+  SWEA_POPUP_RULES,
   classifySweaPopup,
   classifyVerdict,
   cleanSampleBox,
@@ -47,8 +48,10 @@ import {
   answerShape,
   pageMatcher,
   parseSubmitCount,
+  programmersRunFinished,
   problemUrl,
   type PageMatcher,
+  type PopupRule,
   type SweaPopup,
   type GradedLanguage,
   type Verdict
@@ -96,10 +99,19 @@ export type PageOp =
       readonly platform: CodingPlatform;
       /** guard가 지킬 버튼의 CSS selector. */
       readonly selector: string;
-      readonly code: string;
-      readonly language: string;
-      readonly matcher: PageMatcher;
+      /** 있으면 click 순간 editor code·언어·URL이 이 값이어야 한다. */
+      readonly code?: string;
+      readonly language?: string;
+      readonly matcher?: PageMatcher;
+      /** Programmers: click 순간 `textarea#code`(확장이 읽는 값)도 이 code여야 한다. */
+      readonly textarea?: boolean;
+      /** SWEA: click 순간 `input#contestProbId`가 이 값이어야 한다. */
+      readonly contestProbId?: string;
+      /** SWEA popup: click 순간 버튼이 속한 popup의 종류가 이것이어야 한다. */
+      readonly popup?: { readonly kind: string; readonly rules: readonly PopupRule[] };
     }
+  | { readonly op: "sweaContestProbId" }
+  | { readonly op: "markModalTitle" }
   | { readonly op: "guardResult" }
   | { readonly op: "exists"; readonly selector: string }
   | { readonly op: "markPopup"; readonly index: number; readonly text: string; readonly kind: SweaPopup };
@@ -225,8 +237,9 @@ export function pageScript(arg: PageOp): unknown {
       );
     case "programmersModal": {
       const root = doc.querySelector("#modal-dialog");
+      const title = root?.querySelector(".modal-title");
 
-      return { shown: root?.classList.contains("show") === true, title: text(root?.querySelector(".modal-title")) };
+      return { shown: root?.classList.contains("show") === true, title: text(title), fresh: title !== null && title !== undefined && !title.hasAttribute("data-ego-before") };
     }
     case "popupTexts":
       return [...doc.querySelectorAll(".popup_layer.show")].map((node) => text(node) ?? "");
@@ -269,14 +282,45 @@ export function pageScript(arg: PageOp): unknown {
         window.removeEventListener("click", handler, true);
         w.__egoGuardHandler = undefined;
 
-        const url = new URL(location.href);
-        const m = arg.matcher;
-        const urlOk =
-          url.hostname === m.hostname &&
-          (m.pathname === undefined || url.pathname === m.pathname) &&
-          (m.pathnamePrefix === undefined || url.pathname.startsWith(m.pathnamePrefix)) &&
-          (m.query === undefined || url.searchParams.get(m.query.name) === m.query.value);
-        const reason = codeOf(arg.platform) !== arg.code ? "code" : languageOf(arg.platform) !== arg.language ? "language" : !urlOk ? "url" : null;
+        const normalize = (value: string | null | undefined): string | null => (value ?? null) === null ? null : (value as string).replace(/\r\n/gu, "\n").trimEnd();
+        const urlOk = (): boolean => {
+          const m = arg.matcher;
+
+          if (m === undefined) {
+            return true;
+          }
+
+          const url = new URL(location.href);
+
+          return (
+            url.hostname === m.hostname &&
+            (m.pathname === undefined || url.pathname === m.pathname) &&
+            (m.pathnamePrefix === undefined || url.pathname.startsWith(m.pathnamePrefix)) &&
+            (m.query === undefined || url.searchParams.get(m.query.name) === m.query.value)
+          );
+        };
+        const popupKind = (): string => {
+          const value = (text(button.closest(".popup_layer")) ?? "").replace(/\u00a0/gu, " ").trim();
+          const rule = arg.popup?.rules.find(
+            (candidate) => candidate.startsWith.some((prefix) => value.startsWith(prefix)) || candidate.includes.some((part) => value.includes(part))
+          );
+
+          return rule?.kind ?? "other";
+        };
+        const reason =
+          arg.popup !== undefined && popupKind() !== arg.popup.kind
+            ? "popup"
+            : arg.code !== undefined && codeOf(arg.platform) !== arg.code
+              ? "code"
+              : arg.language !== undefined && languageOf(arg.platform) !== arg.language
+                ? "language"
+                : !urlOk()
+                  ? "url"
+                  : arg.textarea === true && normalize((doc.querySelector("textarea#code") as HTMLTextAreaElement | null)?.value) !== normalize(arg.code)
+                    ? "textarea"
+                    : arg.contestProbId !== undefined && (doc.querySelector("input#contestProbId") as HTMLInputElement | null)?.value !== arg.contestProbId
+                      ? "contestProbId"
+                      : null;
 
         w.__egoGuard = reason === null ? { result: "passed" } : { result: "blocked", reason };
 
@@ -294,6 +338,14 @@ export function pageScript(arg: PageOp): unknown {
     }
     case "exists":
       return doc.querySelector(arg.selector) !== null;
+    case "sweaContestProbId":
+      // SWEA 풀이 page의 문제 식별자는 이 hidden input에만 있다(docs/platforms/SWEA.md).
+      return (doc.querySelector("input#contestProbId") as HTMLInputElement | null)?.value ?? null;
+    case "markModalTitle":
+      // 앞 결과의 title에 표식을 단다. 결과 대기는 표식 없는(새로 그려진) title만 본다.
+      doc.querySelectorAll("#modal-dialog .modal-title").forEach((node) => node.setAttribute("data-ego-before", ""));
+
+      return true;
     case "guardResult": {
       const w = window as any;
 
@@ -359,9 +411,14 @@ async function clickSweaPopup(page: EgoPage, kind: Exclude<SweaPopup, "submit-co
     return false;
   }
 
-  await page.click(`.popup_layer.show[data-ego-popup="${kind}"] .btn_blue`, { label: `confirm ${kind}` });
+  const selector = `.popup_layer.show[data-ego-popup="${kind}"] .btn_blue`;
 
-  return true;
+  // 표식을 단 뒤 같은 node가 다른 popup(특히 채점 확인)으로 바뀔 수 있다. click 순간 page 안에서 종류를 다시 본다.
+  if (!(await run<boolean>(page, { op: "armGuard", platform: "swea", selector, popup: { kind, rules: SWEA_POPUP_RULES } }))) {
+    return false;
+  }
+
+  return (await guardedClick(page, selector, `confirm ${kind}`)) === "passed";
 }
 
 const EDITOR_SELECTOR: Record<CodingPlatform, string> = {
@@ -520,7 +577,10 @@ export async function openProblem(page: EgoPage, platform: CodingPlatform, role:
   }
 
   const loggedIn = await run<boolean>(page, { op: "loggedIn", platform });
-  const onProblemPage = isProblemPage(platform, problem, await page.url());
+  // SWEA의 문제 식별자는 URL이 아니라 `input#contestProbId`다. 둘 다 그 문제여야 한다.
+  const onProblemPage =
+    isProblemPage(platform, problem, await page.url()) &&
+    (platform !== "swea" || (await run<string | null>(page, { op: "sweaContestProbId" })) === problem.pageKey);
 
   if (!editorReady || !loggedIn || !onProblemPage) {
     return { ready: false, loggedIn, onProblemPage, language: null, submitCount: null };
@@ -569,8 +629,21 @@ export async function readSweaSample(page: EgoPage, repoRoot: string, role: Prob
   return { input: `${cleanSampleBox(box.input).trim()}\n`, expected: cleanSampleBox(box.output).trim() };
 }
 
-async function sweaRunOutput(page: EgoPage, input: string): Promise<string> {
+/** SWEA Run. `expectCode`를 주면 입력을 채운 뒤부터 Run 결과가 올 때까지 매번 editor가 그 code인지 본다.
+ * 다른 code로 Run하고 결과 직전에 되돌려 놓는 경로를 막는다. */
+async function sweaRunOutput(page: EgoPage, input: string, expectCode?: string): Promise<string> {
+  const assertEditor = async (): Promise<void> => {
+    if (expectCode !== undefined) {
+      const now = await readCode(page, "swea");
+
+      if (now === null || codeHash(now) !== codeHash(expectCode)) {
+        throw new Error("제출하지 않는다: dry-run 동안 editor가 허가한 code가 아니었다.");
+      }
+    }
+  };
+
   await page.fill("#scs_input", input);
+  await assertEditor();
 
   const runs = await run<number>(page, { op: "sweaPrepareRun" });
 
@@ -579,8 +652,23 @@ async function sweaRunOutput(page: EgoPage, input: string): Promise<string> {
   }
 
   await page.click("a[data-qa-run]", { label: "run sample" });
+
   // 끝은 오류가 떴거나 완료 로그가 떴는지로 본다. 비어 있지 않은지만 보면 "실행을 시작합니다"에 먼저 걸린다.
-  await page.waitForFunction(pageScript, { op: "sweaRunDone" } as PageOp, { timeout: 60_000 });
+  const done = await pollUntil(
+    page,
+    async () => {
+      await assertEditor();
+
+      return (await run<boolean>(page, { op: "sweaRunDone" })) ? true : null;
+    },
+    60_000
+  );
+
+  if (done === null) {
+    throw new Error("SWEA Run 결과가 60초 안에 오지 않았다.");
+  }
+
+  await assertEditor();
 
   const output = await run<{ errors: string[]; printed: string[] }>(page, { op: "sweaRunOutput" });
 
@@ -648,7 +736,8 @@ export async function runCode(page: EgoPage, platform: CodingPlatform, sample?: 
         steady = now === last ? steady + 1 : 0;
         last = now;
 
-        return changed && steady >= 4 && now.trim() !== "" ? now : null;
+        // 실행 중에는 값이 빈 `실행 결과 〉` 줄이 있다. 그것이 남아 있으면 끝나지 않았다.
+        return changed && steady >= 4 && now.trim() !== "" && programmersRunFinished(now) ? now : null;
       },
       60_000,
       250
@@ -682,7 +771,13 @@ async function closeProgrammersModal(page: EgoPage): Promise<void> {
   }
 
   await page.click("#modal-dialog button.close", { label: "close result" });
-  await pollUntil(page, async () => ((await run<{ shown: boolean }>(page, { op: "programmersModal" })).shown ? null : true), 10_000);
+
+  const closed = await pollUntil(page, async () => ((await run<{ shown: boolean }>(page, { op: "programmersModal" })).shown ? null : true), 10_000);
+
+  // 앞 결과가 화면에 남으면 다음 결과를 그것과 구분할 수 없다. 진행하지 않는다.
+  if (closed === null) {
+    throw new Error("제출하지 않는다: 앞 결과 modal이 닫히지 않았다.");
+  }
 }
 
 export interface SubmitGrant {
@@ -783,7 +878,12 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
       throw new Error("제출하지 않는다: SWEA page에 이미 popup이 떠 있다. 닫고 다시 확인한다.");
     }
 
-    // dry-run 전에 editor가 허가한 code인지 본다. 다른 code로 Run하고 끝난 뒤 바꾸는 경로를 막는다.
+    // SWEA의 문제 식별자는 `input#contestProbId`다. URL이 맞아도 그것이 다르면 다른 문제다.
+    if ((await run<string | null>(page, { op: "sweaContestProbId" })) !== EGO_PROBLEMS.swea[ticket.problem].pageKey) {
+      throw new Error("제출하지 않는다: input#contestProbId가 허가한 문제가 아니다.");
+    }
+
+    // dry-run 전에, 그리고 Run 결과가 올 때까지 매번 editor가 허가한 code인지 본다.
     const before = await readCode(page, platform);
 
     if (before === null || codeHash(before) !== ticket.codeHash) {
@@ -791,7 +891,7 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
     }
 
     const sample = await readSweaSample(page, grant.repoRoot, ticket.problem);
-    const verdict = dryRunVerdict(plan.expect === "rejected" ? "rejected" : "accepted", await sweaRunOutput(page, sample.input), sample.expected);
+    const verdict = dryRunVerdict(plan.expect === "rejected" ? "rejected" : "accepted", await sweaRunOutput(page, sample.input, before), sample.expected);
 
     if (!verdict.submit) {
       throw new Error(`제출하지 않는다: ${verdict.reason}`);
@@ -814,6 +914,11 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
     if (textarea === null || codeHash(textarea) !== ticket.codeHash) {
       throw new Error("제출하지 않는다: textarea#code(확장이 읽는 값)가 허가한 code와 다르다. runCode로 Run한 뒤 다시 확인한다.");
     }
+  }
+
+  if (platform === "programmers") {
+    // 앞 결과의 title에 표식을 단다. 결과 대기는 새로 그려진 title만 이번 결과로 읽는다.
+    await run(page, { op: "markModalTitle" });
   }
 
   const extension = await readExtension(ext);
@@ -845,8 +950,20 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
     throw new Error(`제출하지 않는다: ${consumed.reason}`);
   }
 
+  // 확장 확인(GitHub 요청 둘)을 기다리는 사이 설정이 바뀌었을 수 있다. 누르기 직전에 설정만 다시 읽는다.
+  await assertSettingsStill(ext, consumed.state);
+
+  const guard = {
+    platform,
+    code: live.code,
+    language: expectedLanguage,
+    matcher,
+    textarea: platform === "programmers",
+    ...(platform === "swea" ? { contestProbId: EGO_PROBLEMS.swea[ticket.problem].pageKey } : {})
+  };
+
   // guard는 소비에 성공한 호출만 단다. 같은 허가로 겹친 다른 호출이 page의 guard를 건드리지 못한다.
-  if (!(await run<boolean>(page, { op: "armGuard", platform, selector: SUBMIT_BUTTON[platform].css, code: live.code, language: expectedLanguage, matcher }))) {
+  if (!(await run<boolean>(page, { op: "armGuard", selector: SUBMIT_BUTTON[platform].css, ...guard }))) {
     throw new Error("제출 버튼이 사라져 guard를 달지 못했다. 허가는 소비됐고 누르지 않았다. 멈추고 보고한다.");
   }
 
@@ -869,8 +986,19 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
       10_000
     );
 
-    if (index === null || !(await run<boolean>(page, { op: "armGuard", platform, selector: SWEA_CONFIRM_CSS, code: live.code, language: expectedLanguage, matcher }))) {
+    if (index === null) {
       throw new Error("SWEA 채점 확인 popup을 찾지 못했다. 채점은 시작되지 않았을 수 있지만 허가는 소비됐다. 멈추고 보고한다.");
+    }
+
+    // 채점은 이 확인에서 시작한다. 허가가 그새 만료됐거나 확장 설정이 바뀌었으면 누르지 않는다.
+    if (Date.now() > Date.parse(ticket.expiresAt)) {
+      throw new Error("SWEA 채점 확인 전에 제출 허가가 만료됐다. 확인을 누르지 않았다. 허가는 소비됐다. 멈추고 보고한다.");
+    }
+
+    await assertSettingsStill(ext, consumed.state);
+
+    if (!(await run<boolean>(page, { op: "armGuard", selector: SWEA_CONFIRM_CSS, ...guard, popup: { kind: "submit-confirm", rules: SWEA_POPUP_RULES } }))) {
+      throw new Error("SWEA 채점 확인 버튼이 사라졌다. 누르지 않았다. 허가는 소비됐다. 멈추고 보고한다.");
     }
 
     const confirmed = await guardedClick(page, SWEA_CONFIRM_CSS, "confirm submission");
@@ -937,27 +1065,35 @@ async function observeAfter(
   seen: ReadonlySet<string>,
   baselineToast: { id: number } | null,
   mode: "accepted" | "quiet"
-): Promise<{ newToasts: string[]; newHistory: string[] }> {
+): Promise<{ newToasts: string[]; newHistory: string[]; error?: string }> {
   const toasts = new Map<number, string>();
   let history: { status: string; platform: string }[] = [];
+  let error: string | undefined;
 
   await pollUntil(
     page,
     async () => {
-      const toast = await toastProbe(page);
+      try {
+        const toast = await toastProbe(page);
 
-      if (toast !== null && toast.id !== baselineToast?.id) {
-        toasts.set(toast.id, toast.state ?? "unknown");
+        if (toast !== null && toast.id !== baselineToast?.id) {
+          toasts.set(toast.id, toast.state ?? "unknown");
+        }
+
+        history = (await syncHistory(ext)).filter((entry) => !seen.has(entry.id));
+      } catch (failure) {
+        // 읽지 못한 것은 "변화 없음"이 아니다. 관찰 실패로 남기고 멈춘다.
+        error = failure instanceof Error ? failure.message : String(failure);
+
+        return true;
       }
-
-      history = (await syncHistory(ext)).filter((entry) => !seen.has(entry.id));
 
       return mode === "accepted" && history.some((entry) => entry.platform === platform && entry.status !== "syncing") ? true : null;
     },
     mode === "accepted" ? 180_000 : 30_000
   );
 
-  return { newToasts: [...toasts.values()], newHistory: history.map((entry) => `${entry.platform}:${entry.status}`) };
+  return { newToasts: [...toasts.values()], newHistory: history.map((entry) => `${entry.platform}:${entry.status}`), ...(error === undefined ? {} : { error }) };
 }
 
 /** 채점 결과가 화면에 올 때까지 기다린다. 판정은 judge가 하고, 이것은 다음 조작의 시점을 정한다. */
@@ -984,9 +1120,10 @@ export async function waitForVerdict(
     }
 
     if (platform === "programmers") {
-      const modal = await run<{ shown: boolean; title: string | null }>(page, { op: "programmersModal" });
+      const modal = await run<{ shown: boolean; title: string | null; fresh: boolean }>(page, { op: "programmersModal" });
 
-      return modal.shown && modal.title !== null && classifyVerdict("programmers", modal.title) !== "other"
+      // 표식 없는(제출 뒤 새로 그려진) title만 이번 결과다.
+      return modal.shown && modal.fresh && modal.title !== null && classifyVerdict("programmers", modal.title) !== "other"
         ? classifyVerdict("programmers", modal.title)
         : null;
     }
@@ -1045,16 +1182,48 @@ export async function sendToExtension(ext: EgoPage, message: object): Promise<Ex
   return ext.evaluate(extScript, { op: "send", message } as ExtOp) as Promise<ExtensionReply>;
 }
 
+interface RawSettings {
+  syncRepository?: { fullName?: string } | null;
+  syncBranch?: { name?: string } | null;
+  autoSyncEnabled?: boolean;
+  isGithubConnected?: boolean;
+}
+
+/** `settings:read`. 읽지 못하면 throw한다(읽지 못한 설정은 통과가 아니다). */
+async function readSettings(ext: EgoPage): Promise<{ raw: RawSettings; settings: ExtensionSettings }> {
+  const reply = await sendToExtension(ext, { type: "settings:read" });
+
+  if (reply.ok !== true || reply.data === null || typeof reply.data !== "object") {
+    throw new Error(`확장 설정을 읽지 못했다(${reply.error?.code ?? "unknown"}).`);
+  }
+
+  const raw = reply.data as RawSettings;
+
+  return {
+    raw,
+    settings: {
+      repository: raw.syncRepository?.fullName ?? null,
+      branch: raw.syncBranch?.name ?? null,
+      autoSync: raw.autoSyncEnabled === true,
+      githubConnected: raw.isGithubConnected === true
+    }
+  };
+}
+
+/** click 직전 확장 설정을 다시 읽어 이번 run·Auto Sync·연결을 확인한다. 어긋나면 누르지 않는다. */
+async function assertSettingsStill(ext: EgoPage, state: RunState): Promise<void> {
+  const problem = settingsProblem(state, (await readSettings(ext)).settings);
+
+  if (problem !== null) {
+    throw new Error(`누르지 않았다(허가는 소비됐다): click 직전 확장 설정이 바뀌었다 — ${problem}`);
+  }
+}
+
 /** 확장 설정을 확장 page에서 직접 읽는다. 쓴 응답이 아니라 읽은 값이다. 실패한 호출의 문구는 담지 않는다. */
 async function readExtension(ext: EgoPage): Promise<ExtensionObservation> {
-  const settings = (await sendToExtension(ext, { type: "settings:read" })).data as {
-    syncRepository?: { fullName?: string } | null;
-    syncBranch?: { name?: string } | null;
-    autoSyncEnabled?: boolean;
-    isGithubConnected?: boolean;
-  };
-  const repository = settings.syncRepository ?? null;
-  const branch = settings.syncBranch?.name ?? null;
+  const first = await readSettings(ext);
+  const repository = first.raw.syncRepository ?? null;
+  const branch = first.raw.syncBranch?.name ?? null;
   let appAccess = false;
 
   // 확장은 `.env`의 PAT가 아니라 자기 GitHub App token으로 commit한다. 설정된 저장소·branch를 그 token으로
@@ -1068,13 +1237,16 @@ async function readExtension(ext: EgoPage): Promise<ExtensionObservation> {
   }
 
   const identity = (await ext.evaluate(extScript, { op: "identity" } as ExtOp)) as { id: string; buildId: string };
+  // GitHub 요청을 기다리는 동안 설정이 바뀌었을 수 있다. 끝에 다시 읽은 값을 쓰고, 대상이 바뀌었으면 접근 확인은 무효다.
+  const last = (await readSettings(ext)).settings;
+  const sameTarget = last.repository === first.settings.repository && last.branch === first.settings.branch;
 
   return {
-    repository: repository?.fullName ?? null,
-    branch,
-    autoSync: settings.autoSyncEnabled === true,
-    githubConnected: settings.isGithubConnected === true,
-    appAccess,
+    repository: last.repository,
+    branch: last.branch,
+    autoSync: last.autoSync && first.settings.autoSync,
+    githubConnected: last.githubConnected && first.settings.githubConnected,
+    appAccess: appAccess && sameTarget,
     extensionId: identity.id,
     buildId: identity.buildId,
     spaceId: ext.spaceId ?? null,
@@ -1093,7 +1265,14 @@ export async function observeExtension(ext: EgoPage, grant: SubmitGrant): Promis
 
 /** Sync History의 요약. 제출·Run 전 id를 기준으로 잡고, 뒤에 새 항목만 본다. */
 export async function syncHistory(ext: EgoPage): Promise<{ id: string; status: string; platform: string; error: string | null }[]> {
-  const entries = ((await sendToExtension(ext, { type: "sync-history:read", payload: { limit: 50 } })).data ?? []) as {
+  const reply = await sendToExtension(ext, { type: "sync-history:read", payload: { limit: 50 } });
+
+  // 읽지 못한 목록을 빈 목록으로 보지 않는다. 빈 목록은 "새 항목 없음"이라는 통과 근거가 된다.
+  if (reply.ok !== true || !Array.isArray(reply.data)) {
+    throw new Error(`Sync History를 읽지 못했다(${reply.error?.code ?? "unknown"}).`);
+  }
+
+  const entries = reply.data as {
     id: string;
     status: string;
     codingPlatform: string;
