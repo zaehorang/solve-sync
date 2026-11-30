@@ -179,7 +179,7 @@ A와 B는 자격증명 유무로 갈린다. A는 secret이 없어 fork PR에서�
 | 바뀐 것 | 잡는 계층 |
 |---|---|
 | 문제 페이지·editor·언어 표시(제출 전 화면) | C Contract Check |
-| 채점 결과 화면(Accepted 표시) | D ego QA만. A는 옛 캡처를 재생하므로 못 잡는다 |
+| 채점 결과 화면(Accepted 표시) | D ego QA만. A는 옛 캡처를 재생하므로 못 잡는다. 2026-11-30 ego QA에서 세 플랫폼 모두 실제 결과 화면의 Accepted가 감지됐고(LeetCode 4, Programmers 5, SWEA 5회), Run과 실패 제출에서는 새 toast·Sync History 항목이 없었다 |
 | 감지 코드의 회귀 | A Sealed E2E |
 | GitHub commit 경로 | B GitHub write. LeetCode는 B가 돌지 않아 D만 잡는다 |
 

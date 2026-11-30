@@ -224,6 +224,8 @@ rm -rf .local/ego-qa/$RUN-code                   # 제출용 code 파일. 보고
 
 끝에 `task.finish({ keep: [] })`로 TaskSpace를 닫는다. 사람 인계(`handOff`)로 멈춘 경우에는 닫지 않는다.
 
+**Accepted 사이 간격.** 2026-11-30 첫 실행에서 LeetCode는 같은 run branch에 commit한 지 약 45초 뒤의 다음 Accepted가 `github_conflict_failed`로 끝났다. 원인은 ref 응답의 브라우저 HTTP cache라는 가설이고 PR #132가 `no-store`로 막았다. 이후 Programmers·SWEA는 앞 Accepted가 synced된 시각부터 65초 이상 기다려 돌렸다(8회 모두 synced). 이 간격은 #132 전의 임시 조치였고 간격 없이 돌린 비교군은 없다. 수정이 확인되기 전까지는 같은 간격을 둔다.
+
 ## 조작 기록
 
 다음 단계에서 이 기록으로 제출 스크립트를 만든다. 플랫폼마다 `.local/ego-qa/$RUN-ops.md`에 **실제로 쓴 방법**을 순서대로 적는다.
@@ -236,9 +238,9 @@ rm -rf .local/ego-qa/$RUN-code                   # 제출용 code 파일. 보고
 
 | 플랫폼 | 알려진 것 |
 |---|---|
-| leetcode | code는 `window.monaco`의 model에 `setValue`(풀이 editor는 language가 `plaintext`가 아닌 쪽). 값이 되돌아가는지 1.5초 뒤 되읽는다. 제출은 접근성 이름 `Submit` |
-| programmers | editor는 `.CodeMirror`. 첫 방문 `#step-0` tour popover가 click을 막는다. 제출 `#submit-code` |
-| swea | editor는 `.CodeMirror`(가상 스크롤). Run은 text `Run`인 `a`(id 없음), 입력 `#scs_input`, 출력 `#scs_output`. 제출 `#btnf_proposal` 뒤 page가 그리는 확인 popup `.popup_layer.show .btn_blue`. 언어 `select#sel_lang`. 제출횟수는 `document.body.innerText`의 `제출횟수 N / 99` |
+| leetcode | code는 `window.monaco`의 model에 `setValue`(풀이 editor는 language가 `plaintext`가 아닌 쪽). 값이 되돌아가는지 1.5초 뒤 되읽는다. 제출은 접근성 이름 `Submit`. Python3의 Monaco language id는 `python3`다. Wrong Answer 화면에는 `[data-e2e-locator="submission-result"]`가 없어 결과는 `h3`와 탭 제목으로 읽는다(2026-11-30 실측) |
+| programmers | editor는 `.CodeMirror`. 첫 방문 `#step-0` tour popover가 click을 막는다. 제출 `#submit-code`. Run은 modal을 띄우지 않고 제출에는 확인 popup이 없다(2026-11-30 실측) |
+| swea | editor는 `.CodeMirror`(가상 스크롤). Run은 text `Run`인 `a`(id 없음), 입력 `#scs_input`, 출력 `#scs_output`. 제출 `#btnf_proposal` 뒤 page가 그리는 확인 popup `.popup_layer.show .btn_blue`. 언어 `select#sel_lang`. 제출횟수는 `document.body.innerText`의 `제출횟수 N / 99`이고 제출 직후에는 갱신되지 않아 page를 다시 열어야 바뀐다. 언어를 바꾸면 "작성 중인 코드가 지워집니다" popup(`.popup_layer.show .btn_blue`)이 뜨므로 확인을 누른 뒤 code를 넣는다. 2072 예제 상자(`div.box5`) innerText에는 다운로드 링크 text(`input.txt`·`output.txt`·`다운로드`) 줄이 섞여 있어 그 줄을 빼고 비교한다. 결과 popup 확인 직후 다른 문제로 goto하면 `net::ERR_ABORTED`가 날 수 있고 다시 goto하면 된다(모두 2026-11-30 실측) |
 
 ## 보고
 

@@ -11,6 +11,7 @@
   `-`로 저장하되 Solution README에서는 의미 없는 Difficulty column을 표시하지 않는다.
 - 정확한 `정답입니다!`를 Accepted text 신호로 사용한다.
 - `통과`, `채점 결과`, `합계: 100.0 / 100.0`은 보조 결과 text일 뿐이며 단독 Accepted trigger로 사용하지 않는다.
+- **[실측 2026-11-30, ego QA]** 같은 문제의 두 번째 제출에서 `#modal-dialog` root는 같은 node로 재사용되고, 그 안의 `.modal-dialog` 이하(`.modal-title` 포함)는 새 node로 바뀐다. 이 상태에서 두 번째 Accepted가 감지돼 rev 2 commit이 됐다(run `programmers-202611300200-22c0`). 아래 문장의 "재사용"은 root에 대해서만 맞다.
 - Programmers가 같은 result modal을 재사용하므로 새 child node만으로 lifecycle을 판단하지 않는다. 등록된 presentation root의 hidden 또는 non-Accepted 상태가 visible Accepted로 전환될 때 fresh Accepted event를 만든다.
 - **[post-state 관찰 2026-08-04]** visibility owner는 `div#modal-dialog.modal.fade`이며 내부 `h4.modal-title`이 `정답입니다!`를 표시한다. Content adapter는 `#modal-dialog`만 presentation root로 등록하고, root 자체의 visibility와 내부 `.modal-title`의 정확한 Accepted title만 확인한다.
 - **[실증 2026-08-25]** 나타나는 **과정**을 실제 제출 캡처로 확인했다. 결과 내용과 visibility는 **서로 다른 mutation batch로 온다.** 구현이 두 경로를 모두 열어 둔 것이 옳았다 — 자세한 내용은 [실증된 presentation lifecycle](#실증된-presentation-lifecycle)에 있다.
@@ -81,7 +82,7 @@ Fresh Accepted를 확정한 즉시 다음 값을 한 번 읽어 immutable `Progr
 
 **[실증 2026-08-25]** 갱신된다. 캡처가 editor 내용을 기본 template에서 검증용 풀이로 통째로 바꾼 직후 `textarea#code.value`를 쟀더니 CodeMirror instance의 `getValue()`와 정확히 같았고(6줄 / 91자), 넣으려던 코드와도 일치했다. 정답·오답 캡처 양쪽에서 같은 값이 나왔다 — [`e2e/fixtures/programmers/`](../../e2e/fixtures/programmers/)의 `codeSource` 필드가 근거다. SWEA `textarea#textSource`에서 확인된 stale 문제는 Programmers에는 없다.
 
-다만 이 측정은 6줄짜리 짧은 풀이로 한 것이다. **2026-08-31에 풀사이클을 다시 돌려 실제 제출이 실제 commit이 되는 것을 재확인했지만, 이 한계는 그대로다** — 그 계층의 검증용 풀이가 5줄이라 화면 밖 줄을 태우지 못한다. SWEA는 검증용 풀이를 123줄로 늘려 이 질문을 닫았으므로, 여기서도 같은 방법을 쓸 수 있다. 화면 밖으로 스크롤될 만큼 긴 풀이에서 잘리지 않는지는 아직 보지 못했다. 가상 스크롤의 영향을 받는 것은 rendered line DOM이지 textarea가 아니므로 잘릴 이유는 없지만, 실측하지 않은 것은 실측하지 않은 것이다. `.cm-line` 같은 rendered line DOM은 화면에 보이는 줄만 반영할 수 있으므로 source of truth로 사용하지 않는다. `textarea#code`가 없거나 `value`가 비어 있으면 extraction failure다.
+다만 이 측정은 6줄짜리 짧은 풀이로 한 것이다. **2026-08-31에 풀사이클을 다시 돌려 실제 제출이 실제 commit이 되는 것을 재확인했지만, 이 한계는 그대로다** — 그 계층의 검증용 풀이가 5줄이라 화면 밖 줄을 태우지 못한다. SWEA는 검증용 풀이를 123줄로 늘려 이 질문을 닫았으므로, 여기서도 같은 방법을 쓸 수 있다. **2026-11-30 ego QA(run `programmers-202611300200-22c0`)에서 45줄 Python3 풀이로 확인했다.** `textarea#code`도 45줄이었고 commit된 Solution File도 45줄이며 hash가 같았다(첫 Accepted와 같은 code의 두 번째 Accepted 둘 다). 잘리거나 늘지 않았다. 더 긴 풀이는 보지 않았다. 가상 스크롤의 영향을 받는 것은 rendered line DOM이지 textarea가 아니므로 잘릴 이유는 없지만, 실측하지 않은 것은 실측하지 않은 것이다. `.cm-line` 같은 rendered line DOM은 화면에 보이는 줄만 반영할 수 있으므로 source of truth로 사용하지 않는다. `textarea#code`가 없거나 `value`가 비어 있으면 extraction failure다.
 
 Title은 page metadata/title/heading 후보에서 추출하고, language는 현재 선택된 language control에서 추출한다. Content script isolated world에서 editor source 접근이 막힐 때만 page-world bridge를 사용한다. Bridge는 code string만 전달하고 token, cookie와 session 값은 다루지 않는다.
 
