@@ -238,6 +238,8 @@ export function pageScript(arg: PageOp): unknown {
       // 한계: 다른 제출의 결과 h3가 함께 남아 있어도 후보를 걸러내지 못한다. `waitForVerdict`가 후보 판정이 서로
       // 다르면 결정하지 않고 기다리는 것으로만 막는다(전부 같은 판정이면 그 판정으로 본다).
       // 채점 click 직전에 단 표식(`markLeetcodeResult`)이 있는 node는 앞 제출의 결과라 후보에서 뺀다.
+      // 남은 위험: 대기 중 앞 오답이 새 node로 다시 그려지면 그것을 이번 결과로 읽을 수 있다. 이번 제출이 실제로 Accepted였다면
+      // 확장 toast·Sync History가 생겨 `wrong` 관찰이 실패하고 judge도 commit 수로 잡으므로 다음 제출 허가는 열리지 않는다.
       return [
         text(doc.querySelector('[data-e2e-locator="submission-result"]:not([data-ego-before])')),
         ...[...doc.querySelectorAll("h3:not([data-ego-before])")].map(text)
