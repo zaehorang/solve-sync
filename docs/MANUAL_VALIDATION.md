@@ -37,9 +37,10 @@ npm run package:chrome
 | 이전에 사람이 하던 것 | 이제 덮는 계층 |
 |---|---|
 | 확장 로드 후 content script가 실제로 주입되는지 | Sealed E2E |
-| SWEA MAIN world bridge 왕복과 화면 밖 줄 포함 code 추출 | Sealed E2E |
+| SWEA MAIN world bridge가 응답하는지, editor가 없을 때 `swea_extract_failed`로 끝나는지 | Sealed 하네스(`swea-bridge.spec.ts`). Sealed의 SWEA fixture에는 editor가 없어 code 추출 자체는 보지 않는다 |
 | commit이 Solution File·Solution README·Solution Catalog를 함께 바꾸는지 | GitHub write |
 | 플랫폼 page의 selector가 아직 유효한지 | Contract Check |
+| SWEA 화면 밖 줄까지 code가 commit되는지 | **자동 계층이 단언하지 않는다.** ego QA는 commit된 줄 수와 hash가 제출 직전 editor 값과 같은지만 판정하고, 렌더된 줄 수가 전체보다 적었는지는 보지 않는다. 릴리스에서는 [8절](#8-chrome-web-store-제출-전-release-smoke) 3번으로 확인한다 |
 
 **여전히 사람이 해야 하는 것.** GitHub Device Flow 승인과 App 설치, Release ZIP packaging 확인(`npm run package:chrome`), 그리고 아래 절들의 UI 확인이다. 실제 Accepted 제출은 ego QA(D 계층, [ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md))가 담당하지만 실행 승인은 사람이 한다. ego를 쓸 수 없으면 아래 3번과 [검증 공통 계약](platforms/README.md#검증-공통-계약)의 골격을 사람이 직접 수행하고, 판정은 `npm run ego:judge`의 기댓값 표로 한다.
 
@@ -126,3 +127,17 @@ Store에 올릴 최종 ZIP과 동일한 commit에서 만든 확장을 새 Verifi
 7. Store Listing, [Store 제출 문안](STORE_SUBMISSION.md), [Privacy Policy](../PRIVACY.md), Dashboard Privacy 답변과 실제 동작을 대조한다. 테스트 결과와 남은 위험은 PR body에 남긴다.
 
 ego QA는 실제 Accepted에서 GitHub commit까지의 경로를 확인하지만, Device Flow 최초 설치·재연결과 Dashboard 문안 대조는 사람이 이 절차로 확인한다.
+
+**ego QA 결과를 이 smoke에 쓸 수 있는 범위.** Store ZIP과 같은 commit에서 만든 빌드로 돈 실행만 쓴다. ego QA 보고의 `BUILD_ID`가 그 commit sha이고 dirty가 아니어야 한다. 그런 실행의 판정 통과는 다음을 대신한다.
+
+- 3번 중 세 플랫폼의 실제 Accepted가 해당 branch의 새 commit이 되고, Solution File·Catalog·README가 기대와 같다는 것
+- 4번. 단계표에서 같은 문제를 서로 다른 언어로 Accepted하고, 판정이 README projection을 대조한다
+
+대신하지 않는 것도 있다. ego profile은 깨끗한 profile이 아니고 Popup 화면을 보지 않는다. 그래서 깨끗한 profile에 설치하는 확인, 3번의 Popup 성공 상태, 2·5·6·7번은 사람이 한다.
+
+**SWEA 화면 밖 줄은 ego QA 판정 통과만으로는 확인된 것이 아니다.** ego QA는 렌더된 줄 수가 전체 줄 수보다 적었는지를 단언하지 않는다. 그래서 검증용 풀이가 전부 렌더된 상태였어도 통과한다. 다음 둘 중 하나로 확인한다.
+
+- 수동 smoke: editor가 일부 줄만 렌더하는 긴 풀이로 제출한다. 화면 밖 줄이 있는 상태여야 한다. commit된 Solution File이 전체 줄을 담는지 본다.
+- 같은 빌드의 ego QA 실행: 제출 직전 렌더된 `.CodeMirror-line` 수가 전체 줄 수보다 적었다는 관찰값을 보고에 남긴 경우에만 쓴다. 2026-11-30 run `swea-202611300210-8034`의 26줄 렌더 / 121줄 commit이 그런 관찰이다.
+
+렌더 줄 수의 자동 단언은 아직 없고 후속 작업으로 남긴다([SWEA](platforms/SWEA.md)).

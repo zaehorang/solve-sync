@@ -56,7 +56,7 @@ npm run e2e:check                         # dist, .env, Chromium, GitHub, SWEA, 
 npm run build && npm run e2e
 ```
 
-Sealed 계층만 secret 없이 돈다. GitHub write 계층은 `.env`가 있어야 돌고, Contract Check는 스스로 건너뛴다. **건너뜀을 통과로 읽지 않는다.** 결과 표에 건너뛴 계층과 이유(출력된 skip 사유)를 따로 적는다.
+Sealed 계층만 secret 없이 돈다. GitHub write 계층은 `.env`가 있어야 돌고, Contract Check는 스스로 건너뛴다. 실제 채점 제출을 하는 캡처 spec은 기본 설정의 `testIgnore`로 목록에서 빠져 있다. env가 남아 있어도 돌지 않는다([`docs/E2E.md`](../../../docs/E2E.md) "캡처"). **건너뜀을 통과로 읽지 않는다.** 결과 표에 건너뛴 계층과 이유(출력된 skip 사유)를 따로 적는다.
 
 ## Contract Check (`contract`)
 

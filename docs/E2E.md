@@ -59,6 +59,8 @@ CAPTURE_PLATFORM=leetcode CAPTURE_OUTCOME=accepted npm run e2e:capture
 npm run e2e:capture:swea   # SWEA는 로그인과 정답·오답 캡처를 한 세션에서 끝낸다
 ```
 
+**캡처는 실제 채점 제출을 한다. 그래서 캡처 전용 설정으로만 돈다.** 제출하는 spec(`capture.spec.ts`, `captureSweaSession.spec.ts`)은 [`support/liveSubmitSpecs.ts`](../e2e/support/liveSubmitSpecs.ts)에 모여 있다. 기본 설정 `playwright.config.ts`는 이 spec들을 `testIgnore`로 목록에서 뺀다. 이 spec들을 고르는 것은 `playwright.capture.config.ts` 하나이고, 두 `e2e:capture` 명령만 그것을 쓴다. 그래서 셸이나 `.env`에 `CAPTURE_PLATFORM`이나 `E2E_CAPTURE_SWEA`가 남아 있어도 `npm run e2e`와 CI는 제출하지 않는다. spec의 env guard는 둘째 문으로 남는다. [`liveSubmitSpecs.test.ts`](../e2e/support/liveSubmitSpecs.test.ts)가 env를 남긴 채 두 설정의 `playwright test --list`를 뽑는다. 기본 목록에 제출 spec이 없는지, 캡처 목록에는 그것만 있는지 본다. `runCapture`를 쓰는 spec이 목록에서 빠졌는지도 본다.
+
 ### 로그인은 SWEA만 자동이다
 
 편의의 문제가 아니라 사이트마다 사정이 다르다. 세 줄로 정리하면 이렇다.
