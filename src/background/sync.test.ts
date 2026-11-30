@@ -229,6 +229,61 @@ describe("background sync orchestrator", () => {
     await expect(historyStatuses(harness.storage)).resolves.toContain("synced");
   });
 
+  it.each(["accepted", "retry"] as const)(
+    "records the head whose Catalog already had the Accepted when a revert lands after the first read (%s)",
+    async (path) => {
+      const gitHub = createInMemoryGitHub();
+      const harness = makeHarness({
+        githubClientFactory: () =>
+          new GitHubClient({
+            credentialProvider: { getAccessToken: async () => "test-access-token" },
+            fetchImpl: gitHub.fetch
+          })
+      });
+      await harness.saveSettings();
+      const solutionPath = "leetcode/swift/0001_two_sum.swift";
+      const catalog = mergeSolutionCatalogEntry(
+        createEmptySolutionCatalog(),
+        {
+          ...problem,
+          acceptedSourceId: syncDeduplicationKey.acceptedSourceId,
+          language: "swift"
+        },
+        solutionPath,
+        "2026-01-01T00:00:00.000Z",
+        expectedAcceptedDate
+      );
+      // 이 Accepted를 이미 담은 head. sync가 이 Catalog를 보고 commit을 건너뛴다.
+      const headWithAccepted = gitHub.commit({
+        "leetcode/.leetcode-sync/index.json": JSON.stringify(catalog),
+        [solutionPath]: "class Solution {}"
+      });
+      // 첫 ref 응답 직후 다른 writer가 그 풀이와 Catalog 항목을 되돌린다.
+      gitHub.afterFirstRefRead = () => {
+        gitHub.commit({
+          "leetcode/.leetcode-sync/index.json": JSON.stringify(createEmptySolutionCatalog()),
+          [solutionPath]: null
+        });
+      };
+      const markProcessed = vi.spyOn(harness.storage, "markSyncDeduplicationKeyProcessed");
+
+      if (path === "accepted") {
+        harness.leetcode.fetchProblemMetadata.mockResolvedValue(problem);
+        harness.leetcode.fetchLatestAcceptedSubmission.mockResolvedValue(
+          syncableAcceptedSubmission()
+        );
+        await harness.sync.handleAcceptedDetected(makeAcceptedDetected());
+      } else {
+        await harness.storage.saveRetryBundle(makeRetryBundle("retry-1"));
+        await harness.sync.handleRetry("retry-1");
+      }
+
+      expect(markProcessed).toHaveBeenCalledTimes(1);
+      // 확인하지 않은 revert head가 아니라 Catalog를 확인한 head를 남긴다.
+      expect(markProcessed.mock.calls[0]?.[1]).toMatchObject({ commitSha: headWithAccepted });
+    }
+  );
+
   it("migrates a v3 LeetCode catalog and legacy README in the next Accepted commit", async () => {
     const harness = makeHarness();
     await harness.saveSettings();
@@ -1356,11 +1411,16 @@ function createInMemoryGitHub() {
   let refReads = 0;
   const state = {
     afterFirstRefRead: null as (() => void) | null,
-    commit(files: Record<string, string>): string {
+    commit(files: Record<string, string | null>): string {
       const parentTree = trees.get(commits.get(head)?.treeSha ?? "") ?? new Map();
       const tree = new Map(parentTree);
 
       for (const [path, content] of Object.entries(files)) {
+        if (content === null) {
+          tree.delete(path);
+          continue;
+        }
+
         const blobSha = `blob-${counter++}`;
         blobs.set(blobSha, content);
         tree.set(path, blobSha);
@@ -1498,10 +1558,6 @@ class FakeGitHubClient implements SyncGitHubClient {
         return this.files.get(path) ?? null;
       }
     };
-  }
-
-  async readBranchHead(): Promise<SyncBranch> {
-    return { ...syncBranch, sha: this.headSha };
   }
 
   async commitFiles(input: CommitGitDataInput): Promise<CommitGitDataResult> {

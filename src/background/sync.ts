@@ -43,7 +43,6 @@ import {
   type CommitGitDataInput,
   type CommitGitDataPayload,
   type CommitGitDataResult,
-  type ReadBranchHeadInput,
   type ReadBranchSnapshotInput
 } from "./client/github";
 import type { LatestAcceptedSubmissionResult } from "./client/leetcode";
@@ -86,8 +85,6 @@ export interface SyncGitHubClient {
    * 주입됐을 때 "바꿀 게 없다"와 구분되지 않으므로 필수 method로 요구한다.
    */
   readBranchSnapshot(input: ReadBranchSnapshotInput): Promise<BranchSnapshot>;
-  /** Catalog가 이미 반영을 보여줘 commit을 건너뛸 때 processed 기록에 남길 head를 읽는다. */
-  readBranchHead(input: ReadBranchHeadInput): Promise<SyncBranch>;
 }
 
 export type GitHubClientFactory = () => SyncGitHubClient;
@@ -713,7 +710,11 @@ export function createSyncOrchestrator(
     return commitPreparedPayload(github, prepared, payload, syncedAt, base);
   }
 
-  /** `payload`가 `null`이면 이미 반영된 Accepted라 commit 대신 branch head만 읽는다. */
+  /**
+   * `payload`가 `null`이면 이미 반영된 Accepted라 commit하지 않는다. processed에는 그
+   * Catalog를 확인한 snapshot의 head를 남긴다. ref를 따로 다시 읽으면 확인한 뒤 올라온
+   * commit(예: 그 풀이를 되돌린 commit)의 SHA를 "반영됨"으로 기록할 수 있다.
+   */
   async function commitPreparedPayload(
     github: SyncGitHubClient,
     prepared: PreparedCommit,
@@ -722,15 +723,9 @@ export function createSyncOrchestrator(
     base: BranchSnapshot
   ): Promise<SyncCommitResult> {
     if (payload === null) {
-      const branch = await github.readBranchHead({
-        owner: prepared.syncRepository.owner,
-        name: prepared.syncRepository.name,
-        branchName: prepared.syncBranch.name
-      });
-
       return {
         repository: prepared.syncRepository,
-        branch,
+        branch: base.branch,
         commitSha: null,
         commitUrl: null,
         fileUrls: {}

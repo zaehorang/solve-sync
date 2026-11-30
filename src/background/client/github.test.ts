@@ -319,20 +319,6 @@ describe("GitHub background client", () => {
     expect(requestMethods(fetchImpl).filter((method) => method === "PATCH")).toHaveLength(1);
   });
 
-  it("reads only the branch ref for the Sync Branch head", async () => {
-    const fetchImpl = mockFetch(jsonResponse(refResponse("refs/heads/main", "head-sha")));
-    const client = makeClient(fetchImpl);
-
-    const branch = await client.readBranchHead({
-      owner: "octo",
-      name: "algorithms",
-      branchName: "main"
-    });
-
-    expect(branch).toMatchObject({ name: "main", sha: "head-sha" });
-    expect(requestPaths(fetchImpl)).toEqual(["/repos/octo/algorithms/git/ref/heads/main"]);
-  });
-
   it("bypasses the browser HTTP cache on every GitHub request", async () => {
     const fetchImpl = mockFetch(
       jsonResponse(refResponse("refs/heads/main", "base-sha")),

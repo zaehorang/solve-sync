@@ -46,19 +46,9 @@ export interface TestConnectionInput extends GitHubRepositoryInput {
   branchName: string;
 }
 
-export interface ReadBranchHeadInput extends GitHubRepositoryInput {
-  branchName: string;
-}
-
 export interface ReadBranchSnapshotInput extends GitHubRepositoryInput {
   repository?: SyncRepository;
   branchName: string;
-}
-
-export interface ReadTextFileInput extends GitHubRepositoryInput {
-  repository?: SyncRepository;
-  branchName: string;
-  path: string;
 }
 
 export interface TestConnectionResult {
@@ -293,15 +283,6 @@ export class GitHubClient {
     });
   }
 
-  async readTextFile(input: ReadTextFileInput): Promise<string | null> {
-    return this.withNormalizedErrors(async () => {
-      const repository = input.repository ?? (await this.getRepository(input));
-      const base = await this.readBranchBaseContext(repository, input.branchName);
-
-      return this.readTextFileFromTree(repository, base.tree, input.path);
-    });
-  }
-
   /** branch ref를 한 번 읽고 그 commit·tree를 고정한다. 이후 `readTextFile`은 모두 이 tree에서 읽는다. */
   async readBranchSnapshot(input: ReadBranchSnapshotInput): Promise<BranchSnapshot> {
     return this.withNormalizedErrors(async () => {
@@ -319,10 +300,6 @@ export class GitHubClient {
           )
       };
     });
-  }
-
-  async readBranchHead(input: ReadBranchHeadInput): Promise<SyncBranch> {
-    return this.withNormalizedErrors(async () => this.getBranchRef(input, input.branchName));
   }
 
   async commitFiles(input: CommitGitDataInput): Promise<CommitGitDataResult> {
