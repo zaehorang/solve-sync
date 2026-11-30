@@ -224,7 +224,7 @@ rm -rf .local/ego-qa/$RUN-code                   # 제출용 code 파일. 보고
 
 끝에 `task.finish({ keep: [] })`로 TaskSpace를 닫는다. 사람 인계(`handOff`)로 멈춘 경우에는 닫지 않는다.
 
-**Accepted 사이 간격.** 2026-11-30 첫 실행에서 LeetCode는 같은 run branch에 commit한 지 약 45초 뒤의 다음 Accepted가 `github_conflict_failed`로 끝났다. 원인은 ref 응답의 브라우저 HTTP cache라는 가설이고 PR #132가 `no-store`로 막았다. 이후 Programmers·SWEA는 앞 Accepted가 synced된 시각부터 65초 이상 기다려 돌렸다(8회 모두 synced). 이 간격은 #132 전의 임시 조치였고 간격 없이 돌린 비교군은 없다. 수정이 확인되기 전까지는 같은 간격을 둔다.
+**Accepted 사이 간격.** 2026-11-30 첫 실행에서 LeetCode는 같은 run branch에 commit한 지 약 45초 뒤의 다음 Accepted가 `github_conflict_failed`로 끝났다. 원인 가설과 `no-store` 규칙은 [ARCHITECTURE](../../../docs/ARCHITECTURE.md)를 따른다. 그 실행 뒤 Programmers·SWEA는 앞 Accepted가 synced된 시각부터 65초 이상 기다려 돌렸고 8회 모두 synced였다. 이는 A2 당시 실행 조건일 뿐 후속 QA 전체의 규칙이 아니며, 간격 없는 비교군은 없다.
 
 ## 조작 기록
 

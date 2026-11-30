@@ -124,6 +124,8 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 **실제 계정으로 실제 채점 제출을 한다.** D 계층이다. Playwright 풀사이클을 대체하며([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)), 브라우저 조작은 QA 에이전트가, 사전 확인과 사후 판정은 스크립트가 한다. 절차는 `/ego-qa` skill([`.claude/skills/ego-qa/SKILL.md`](../.claude/skills/ego-qa/SKILL.md))이 정한다. **사용자가 플랫폼 하나 단위로 승인한 실행만 제출한다.**
 
+**첫 실제 제출 실행(2026-11-30, ego lite 0.6.4.22).** Programmers·SWEA는 7단계 모두 통과했다. LeetCode는 `accepted-cpp`에서 `github_conflict_failed`(ref update non-fast-forward)로 멈춰 `accepted-moved`를 실행하지 못했다. 이 실패를 막으려고 PR #132가 GitHub 요청을 `no-store`로 바꿨지만, 원인이 HTTP cache라는 것은 가설이고 실제 응답 헤더는 측정하지 않았다([ARCHITECTURE](ARCHITECTURE.md), `GitHubClient` 요청의 cache 규칙). 수정이 실제로 막는지는 A2.5 재실행으로 확인할 예정이다. Programmers·SWEA는 앞 Accepted가 synced된 뒤 65초 이상 간격을 두고 돌렸고 간격 없는 비교군은 없다.
+
 | 명령 | 하는 일 |
 |---|---|
 | `npm run -s ego:build` | **항상 build한 뒤** `~/.solve-sync-ego/dist`로 mirror → `BUILD_ID` 기록. 대상은 이 경로 하나뿐이고 symlink는 거부한다. 이전 빌드를 재사용하는 옵션은 없다 |
@@ -264,7 +266,7 @@ auth session은 `chrome.storage.local`에 직접 심는다. `BackgroundRuntimeOp
 
 드라이버 계약은 [`drivers/types.ts`](../e2e/drivers/types.ts)에 있고, 세 플랫폼의 정답·오답 fixture 여섯 개가 `e2e/fixtures/`에 있다. 각 fixture가 담은 판정과 재생할 때 주의할 점은 해당 플랫폼 문서를 따른다.
 
-**네 계층이 모두 세 플랫폼에서 통과한다**(2026-08-26, 2026-10-04 재확인. 이 기록의 D는 Playwright 풀사이클이고 ego QA의 실행 기록이 아니다. ego QA의 첫 실제 제출 실행은 2026-11-30이다. Programmers·SWEA는 7단계 모두 통과했고, LeetCode는 `accepted-cpp`에서 `github_conflict_failed`로 멈춰 `accepted-moved`를 실행하지 못했다. 그 원인은 PR #132가 고쳤고 LeetCode 재실행으로 확인하는 일이 남았다. Programmers·SWEA는 앞 Accepted가 synced된 뒤 65초 이상 간격을 두고 돌렸다. 이는 #132 전 임시 조치였고, 간격 없이 돌린 비교군은 없다). CI가 도는 것은 Sealed와 GitHub write 둘이고, Contract Check와 풀사이클은 로그인 세션과 headed 브라우저가 필요해 사람이 돌린다.
+**네 계층이 모두 세 플랫폼에서 통과한다**(2026-08-26, 2026-10-04 재확인. 이 기록의 D는 Playwright 풀사이클이고 ego QA의 실행 기록이 아니다. ego QA는 이 기록의 D가 아니다. 실행 기록은 위 "ego QA" 절에 있다). CI가 도는 것은 Sealed와 GitHub write 둘이고, Contract Check와 풀사이클은 로그인 세션과 headed 브라우저가 필요해 사람이 돌린다.
 
 ## Verification Profile은 실제 Chrome으로 띄운다
 

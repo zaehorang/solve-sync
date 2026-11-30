@@ -49,7 +49,7 @@ LeetCode만 선별 단계가 하나 더 있다. 문제 page에 `Accepted Submiss
 
 **Programmers — presentation 상태기계, 상태를 저장한다.** 등록한 presentation root의 상태를 `inactive`와 `acceptedVisible`로 기억하고 `inactive → acceptedVisible` 전이에서만 signal을 만든다. 닫히면 `inactive`로 돌아가 re-arm한다.
 
-이 차이의 원인은 **Programmers가 같은 result modal node를 재사용한다**는 관찰이다. node가 재사용되면 두 번째 Accepted에서 새 node 추가가 없을 수 있고, mutation 기반 판정은 그 순간 감지를 통째로 놓친다. 상태를 드는 쪽이 더 정교해서가 아니라, 안 들어도 되면 안 드는 편이 stale 판정 위험이 없어서 낫다.
+이 차이의 원인은 **Programmers가 같은 result modal의 `#modal-dialog` root를 재사용한다**는 관찰이다(안쪽 `.modal-dialog` 이하는 새 node이고, 오답 결과에서 두 번째 Accepted로 넘어갈 때를 2026-11-30에 실측했다. [PROGRAMMERS](PROGRAMMERS.md)). node가 재사용되면 두 번째 Accepted에서 새 node 추가가 없을 수 있고, mutation 기반 판정은 그 순간 감지를 통째로 놓친다. 상태를 드는 쪽이 더 정교해서가 아니라, 안 들어도 되면 안 드는 편이 stale 판정 위험이 없어서 낫다.
 
 ### 층 3 — signal 직후 code를 어디서 가져오는가
 
