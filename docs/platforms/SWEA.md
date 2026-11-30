@@ -96,7 +96,7 @@ SWEA가 Accepted layer에도 같은 방식으로 title을 붙이면 `축하합�
 
 다만 이 내성은 후보 생성 방식에 의존한다. 후보를 join된 문자열만으로 바꾸면 조용히 사라지므로, title node가 붙은 Accepted layer 변형을 회귀 fixture에 포함한다.
 
-제출 버튼을 누르면 채점 전에 확인용 layer(`제출 가능 횟수가 1회 감소합니다. 정말로 제출하시겠습니까?`)가 먼저 뜬다. 이것도 native dialog가 아니라 DOM layer다. 감지에는 영향이 없지만 자동화에서는 이 단계를 넘겨야 채점이 시작된다.
+제출 버튼을 누르면 채점 전에 확인용 layer(`제출 가능 횟수가 1회 감소합니다. 정말로 제출하시겠습니까?`)가 먼저 뜬다. 이것도 native dialog가 아니라 DOM layer다. 감지에는 영향이 없지만 자동화에서는 이 단계를 넘겨야 채점이 시작된다. 언어 변경 확인과 결과 layer도 같은 `.popup_layer.show .btn_blue` 확인 버튼을 가지므로, ego 제출 스크립트(`e2e/ego/pageOps.ts`)는 이 text로 채점 확인 layer를 가려 소비한 제출 허가의 경로에서만 누른다([ADR 0049](../adr/0049-ego-qa-submissions-through-approval-and-ticket.md)).
 
 ## 자동화가 알아야 할 것
 

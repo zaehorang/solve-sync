@@ -84,6 +84,8 @@ Fresh Accepted를 확정한 즉시 다음 값을 한 번 읽어 immutable `Progr
 
 다만 이 측정은 6줄짜리 짧은 풀이로 한 것이다. **2026-08-31에 풀사이클을 다시 돌려 실제 제출이 실제 commit이 되는 것을 재확인했지만, 이 한계는 그대로다** — 그 계층의 검증용 풀이가 5줄이라 화면 밖 줄을 태우지 못한다. SWEA는 검증용 풀이를 123줄로 늘려 이 질문을 닫았으므로, 여기서도 같은 방법을 쓸 수 있다. **2026-11-30 ego QA(run `programmers-202611300200-22c0`)에서 45줄 Python3 풀이로 확인했다.** `textarea#code`도 45줄이었고 commit된 Solution File도 45줄이며 hash가 같았다(첫 Accepted와 같은 code의 두 번째 Accepted 둘 다). 이 45줄 사례에서는 잘리거나 늘지 않았다(hash는 제출 직전 editor 값과 Solution File을 대조했다). 더 긴 풀이는 보지 않았다. 가상 스크롤의 영향을 받는 것은 rendered line DOM이지 textarea가 아니므로 잘릴 이유는 없지만, 실측하지 않은 것은 실측하지 않은 것이다. `.cm-line` 같은 rendered line DOM은 화면에 보이는 줄만 반영할 수 있으므로 source of truth로 사용하지 않는다. `textarea#code`가 없거나 `value`가 비어 있으면 extraction failure다.
 
+**[실측 2026-11-30] CodeMirror API로 바꾸면 `textarea#code`가 바로 따라오지 않는다.** ego에서 CodeMirror instance에 `setValue()`로 다른 code를 넣자 editor의 `getValue()`는 곧바로 바뀌었지만 `textarea#code.value`는 5초 뒤에도 앞 code였다. `코드 실행`(`#run-code`)을 누른 뒤에는 editor와 같아졌다. 2026-08-25의 "갱신된다"는 키 입력(`insertText`) 경로의 측정이었다. 사용자의 키 입력에서는 문제가 아니지만, 확장은 이 textarea를 읽으므로 API로 code를 넣는 검증 도구는 Run으로 맞춘 뒤 제출한다. 채점 제출만으로 textarea가 맞춰지는지는 재지 않았다(A2의 Programmers 제출 6회는 commit hash가 editor와 같았지만 각 제출 전에 Run을 했는지 기록이 없다).
+
 Title은 page metadata/title/heading 후보에서 추출하고, language는 현재 선택된 language control에서 추출한다. Content script isolated world에서 editor source 접근이 막힐 때만 page-world bridge를 사용한다. Bridge는 code string만 전달하고 token, cookie와 session 값은 다루지 않는다.
 
 `content:accepted_detected` payload는 `codingPlatform: "programmers"`, `courseId`, `lessonId`, `problemTitle`, `language`, `code`, `pageUrl`, `detectedAt`을 포함한다. 모든 field는 같은 route-bound fresh Accepted event에서 확정한다.

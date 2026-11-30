@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { CodingPlatform } from "../../src/shared";
+import { answerShape, normalizeOutput } from "../ego/submitLogic";
 import { BASE_PROBLEMS } from "./baseProblems";
 import {
   DRIVERS,
@@ -262,27 +263,6 @@ async function gateWithDryRun(
         "답만 틀린 것이 아니라 실행 자체가 실패했을 수 있다. 제출하지 않는다."
     );
   }
-}
-
-/** 실행 결과를 비교 가능한 형태로 맞춘다.
- *
- * page에서 읽어 온 출력에는 눈에 보이지 않는 문자가 섞인다. 화면에는 예제와
- * 똑같이 보이는데 문자열 비교는 실패했다(2026-08-25 실측) — HTML로 그려진
- * 출력이라 공백이 non-breaking space로 오고, 줄 끝에 여분의 공백도 붙는다.
- * 정답 판정은 값을 보자는 것이지 공백 표현을 보자는 것이 아니다. */
-function normalizeOutput(text: string): string {
-  return text
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    // `\s`는 non-breaking space(U+00A0)까지 잡지만 zero-width는 빠져 있다.
-    .map((line) => line.replace(/[\s\u200b\ufeff]+/g, " ").trim())
-    .filter((line) => line.length > 0)
-    .join("\n");
-}
-
-/** 숫자를 지운 출력 형태. 값이 아니라 모양만 비교할 때 쓴다. */
-function answerShape(text: string): string {
-  return normalizeOutput(text).replace(/-?\d+/g, "N");
 }
 
 /** 상태를 함께 남겨야 재생이 가능한 플랫폼이 있다.

@@ -7,9 +7,11 @@
  * 두 단계다.
  *   1. `--platform <p> --loaded-build-id "<확장 page가 읽은 BUILD_ID>"`
  *      → run branch 생성, 상태 파일 기록, 확장에 넣을 값 출력
- *   2. `--confirm --run <id> --repository o/n --branch b --github-connected <bool> --app-access <bool> --auto-sync <bool> [--require-auto-sync]`
- *      → 에이전트가 되읽은 확장의 실제 설정이 지금 저장소 표식과 이번 run branch에 맞는지 확인.
- *        Auto Sync를 켜기 전에 한 번, 켠 뒤 제출 직전마다 `--require-auto-sync`로 한 번
+ *   1의 `--approval <id>`: 메인 세션이 사용자 승인을 받아 `ego:approve`로 만든 승인. run이 그 예산을 쓴다
+ *   2. `--confirm --run <id> [--require-auto-sync]`
+ *      → ego 스크립트(`pageOps.observeExtension`)가 확장에서 직접 읽어 상태 파일에 남긴 설정이 지금 저장소
+ *        표식과 이번 run branch에 맞는지 확인. 호출자가 값을 넘기지 않는다. Auto Sync를 켜기 전에 한 번,
+ *        켠 뒤 `--require-auto-sync`로 한 번. 제출 직전 확인은 `ego:ticket`이 안에서 한다
  *
  * usage: node --import ./e2e/ego/register.mjs e2e/ego/preflight.ts ...
  */
@@ -48,12 +50,12 @@ import {
 } from "./buildId";
 import { DEFAULT_TARGET } from "./buildCopy";
 import {
-  DEFAULT_STATE_DIR,
   newRunId,
   readRunState,
   writeRunState,
   type RunState
 } from "./runState";
+import { defaultPaths, readApproval, updateRunState, type StorePaths } from "./stateStore";
 
 export interface PreflightDeps {
   readonly env: NodeJS.ProcessEnv;
@@ -63,6 +65,8 @@ export interface PreflightDeps {
   /** ego가 로드하는 dist. */
   readonly egoDist: string;
   readonly stateDir: string;
+  readonly approvalDir: string;
+  readonly lockPath: string;
   readonly readFile: (path: string) => string | null;
   readonly hashDirectory: (dir: string) => string;
   /** 지금 작업 트리의 빌드 입력 fingerprint. */
@@ -176,10 +180,26 @@ async function verifyRepository(
 
 export async function runPreflight(
   deps: PreflightDeps,
-  input: { platform: string; loadedBuildId: string }
+  input: { platform: string; loadedBuildId: string; approvalId: string }
 ): Promise<PreflightResult> {
   if (!isCodingPlatform(input.platform)) {
     return fail(`지원하지 않는 플랫폼이다: ${input.platform}`);
+  }
+
+  let approval;
+
+  try {
+    approval = readApproval(deps.approvalDir, input.approvalId);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
+
+  if (approval.platform !== input.platform) {
+    return fail(`승인 ${approval.approvalId}의 플랫폼(${approval.platform})이 ${input.platform}이 아니다.`);
+  }
+
+  if (approval.submissions.length >= approval.cap) {
+    return fail(`승인 ${approval.approvalId}의 채점 제출 상한(${approval.cap})을 이미 다 썼다. 새 승인이 필요하다.`);
   }
 
   const config = readVerificationRepositoryConfig(deps.env);
@@ -221,7 +241,8 @@ export async function runPreflight(
     baseSha: branch.sha,
     nonce: `ego-qa-${deps.randomHex(8)}`,
     startedAt: now.toISOString(),
-    buildId: input.loadedBuildId.trim()
+    buildId: input.loadedBuildId.trim(),
+    approvalId: approval.approvalId
   };
 
   let stateFile: string;
@@ -274,7 +295,7 @@ export type ConfirmResult =
  * 실제로 돌려준 값이다. 상태 파일이 틀려 있거나 저장소가 바뀌었어도 틀린 대상에 제출하지
  * 않는다. 하나라도 어긋나면 실패이고 제출하지 않는다. 같으면 `confirmedAt`을 기록한다. */
 export async function confirmSettings(
-  deps: Pick<PreflightDeps, "env" | "stateDir" | "now" | "github">,
+  deps: Pick<PreflightDeps, "env" | "stateDir" | "approvalDir" | "lockPath" | "now" | "github">,
   input: ConfirmInput
 ): Promise<ConfirmResult> {
   const state = readRunState(deps.stateDir, input.runId);
@@ -329,19 +350,62 @@ export async function confirmSettings(
     return { ok: false, reason: "Auto Sync가 꺼져 있다. 제출 직전에는 켜져 있어야 한다." };
   }
 
-  writeRunState(deps.stateDir, { ...state, confirmedAt: deps.now().toISOString() });
+  // GitHub 응답을 기다리는 동안 다른 프로세스가 허가를 소비했을 수 있다. 잠금 안에서 다시 읽고 두 필드만 바꾼다.
+  const confirmedAt = deps.now().toISOString();
+
+  updateRunState(storePaths(deps), state.runId, (current) => ({ ...current, confirmedAt, confirmedAutoSync: input.autoSync }));
 
   return { ok: true, autoSync: input.autoSync };
 }
 
-function defaultDeps(repoRoot: string, env: NodeJS.ProcessEnv): PreflightDeps {
+export function storePaths(deps: Pick<PreflightDeps, "stateDir" | "approvalDir" | "lockPath">): StorePaths {
+  return { stateDir: deps.stateDir, approvalDir: deps.approvalDir, lockPath: deps.lockPath };
+}
+
+/** 상태 파일의 확장 관찰로 `confirmSettings`를 부른다. 관찰은 방금 것이고 이 run의 빌드여야 한다. */
+export async function confirmFromObservation(
+  deps: Pick<PreflightDeps, "env" | "stateDir" | "approvalDir" | "lockPath" | "now" | "github">,
+  runId: string,
+  requireAutoSync: boolean
+): Promise<ConfirmResult> {
+  const state = readRunState(deps.stateDir, runId);
+  const observation = state.observation;
+
+  if (observation === undefined) {
+    return { ok: false, reason: "확장 관찰이 없다. ego 스크립트에서 ops.observeExtension(ext, grant)를 먼저 한다." };
+  }
+
+  if (deps.now().getTime() - Date.parse(observation.observedAt) > 60_000) {
+    return { ok: false, reason: "확장 관찰이 60초보다 오래됐다. observeExtension을 다시 한다." };
+  }
+
+  if (observation.buildId !== state.buildId) {
+    return { ok: false, reason: `확장이 로드한 빌드(${observation.buildId})가 이 run의 빌드(${state.buildId})가 아니다.` };
+  }
+
+  return confirmSettings(deps, {
+    runId,
+    repository: observation.repository ?? "",
+    branch: observation.branch ?? "",
+    githubConnected: observation.githubConnected,
+    appAccess: observation.appAccess,
+    autoSync: observation.autoSync,
+    requireAutoSync
+  });
+}
+
+export function defaultDeps(repoRoot: string, env: NodeJS.ProcessEnv): PreflightDeps {
+  const paths = defaultPaths(repoRoot);
+
   return {
     env,
     now: () => new Date(),
     randomHex: (bytes) => randomBytes(bytes).toString("hex"),
     repoRoot,
     egoDist: DEFAULT_TARGET,
-    stateDir: join(repoRoot, DEFAULT_STATE_DIR),
+    stateDir: paths.stateDir,
+    approvalDir: paths.approvalDir,
+    lockPath: paths.lockPath,
     readFile: (path) => (existsSync(path) ? readFileSync(path, "utf8") : null),
     hashDirectory,
     fingerprint: () => computeSourceFingerprint(repoRoot, gitRunnerIn(repoRoot)),
@@ -375,37 +439,21 @@ async function main(): Promise<void> {
     options: {
       platform: { type: "string" },
       "loaded-build-id": { type: "string" },
+      approval: { type: "string" },
       confirm: { type: "boolean", default: false },
       run: { type: "string" },
-      repository: { type: "string" },
-      branch: { type: "string" },
-      "auto-sync": { type: "string" },
-      "github-connected": { type: "string" },
-      "app-access": { type: "string" },
       "require-auto-sync": { type: "boolean", default: false }
     }
   });
   const deps = defaultDeps(repoRoot, process.env);
 
   if (values.confirm) {
-    if (!values.run || !values.repository || !values.branch || !values["auto-sync"] || !values["github-connected"] || !values["app-access"]) {
-      emit(
-        { ok: false, reason: "인자 부족" },
-        ["--confirm에는 --run --repository --branch --auto-sync --github-connected --app-access(모두 확장이 되읽거나 확인한 실제 값)가 필요하다. 제출하지 않는다."],
-        false
-      );
+    if (!values.run) {
+      emit({ ok: false, reason: "인자 부족" }, ["--confirm에는 --run이 필요하다. 확장 설정은 observeExtension이 남긴 관찰에서 읽는다. 제출하지 않는다."], false);
     }
 
     try {
-      const result = await confirmSettings(deps, {
-        runId: values.run ?? "",
-        repository: values.repository ?? "",
-        branch: values.branch ?? "",
-        githubConnected: values["github-connected"] === "true",
-        appAccess: values["app-access"] === "true",
-        autoSync: values["auto-sync"] === "true",
-        requireAutoSync: values["require-auto-sync"]
-      });
+      const result = await confirmFromObservation(deps, values.run ?? "", values["require-auto-sync"]);
 
       emit(
         result,
@@ -419,13 +467,14 @@ async function main(): Promise<void> {
     }
   }
 
-  if (!values.platform || values["loaded-build-id"] === undefined) {
-    emit({ ok: false, reason: "인자 부족" }, ["--platform과 --loaded-build-id가 필요하다. 제출하지 않는다."], false);
+  if (!values.platform || values["loaded-build-id"] === undefined || !values.approval) {
+    emit({ ok: false, reason: "인자 부족" }, ["--platform, --loaded-build-id, --approval(메인 세션이 ego:approve로 만든 승인 id)이 필요하다. 제출하지 않는다."], false);
   }
 
   const result = await runPreflight(deps, {
     platform: values.platform ?? "",
-    loadedBuildId: values["loaded-build-id"] ?? ""
+    loadedBuildId: values["loaded-build-id"] ?? "",
+    approvalId: values.approval ?? ""
   });
 
   if (!result.ok) {
