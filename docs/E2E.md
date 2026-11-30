@@ -124,7 +124,7 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 **실제 계정으로 실제 채점 제출을 한다.** D 계층이다. Playwright 풀사이클을 대체하며([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)), 사전 확인·제출 허가·사후 판정은 CLI가, page 조작은 [`pageOps.ts`](../e2e/ego/pageOps.ts)의 함수가 하고, QA 에이전트는 ego 스크립트에서 그 함수와 CLI를 순서대로 부른다. 절차는 `/ego-qa` skill([`.claude/skills/ego-qa/SKILL.md`](../.claude/skills/ego-qa/SKILL.md))이 정한다. **사용자가 플랫폼 하나 단위로 승인한 실행만 제출한다.**
 
-**첫 실제 제출 실행(2026-11-30, ego lite 0.6.4.22).** Programmers·SWEA는 7단계 모두 통과했다. LeetCode는 `accepted-cpp`에서 `github_conflict_failed`(ref update non-fast-forward)로 멈춰 `accepted-moved`를 실행하지 못했다. 이 실패를 막으려고 PR #132가 GitHub 요청을 `no-store`로 바꿨지만, 원인이 HTTP cache라는 것은 가설이고 실제 응답 헤더는 측정하지 않았다([ARCHITECTURE](ARCHITECTURE.md), `GitHubClient` 요청의 cache 규칙). 수정이 실제로 막는지는 A2.5 재실행으로 확인할 예정이다. Programmers·SWEA는 앞 Accepted가 synced된 뒤 65초 이상 간격을 두고 돌렸고 간격 없는 비교군은 없다.
+**첫 실제 제출 실행(2026-11-30, ego lite 0.6.4.22).** Programmers·SWEA는 7단계 모두 통과했다. LeetCode는 `accepted-cpp`에서 `github_conflict_failed`(ref update non-fast-forward)로 멈춰 `accepted-moved`를 실행하지 못했다. 이 실패를 막으려고 PR #132가 GitHub 요청을 `no-store`로 바꿨지만, 원인이 HTTP cache라는 것은 가설이고 실제 응답 헤더는 측정하지 않았다([ARCHITECTURE](ARCHITECTURE.md), `GitHubClient` 요청의 cache 규칙). A2.5 재실행(2026-11-30, run `leetcode-202611300512-1d71`)에서 LeetCode도 7단계 모두 통과했다. Java·C++·이동 문제 Accepted 3회는 앞 Accepted의 synced를 관찰한 뒤 21~24초 만에(제출 시각끼리는 약 32~34초 간격) 이어서 제출했고, 그 3회를 포함한 Accepted 5회가 모두 synced였다. 나머지 둘은 Run·오답 제출을 거쳐 간격이 길었다(두 번째 Accepted는 앞 synced 관찰 뒤 124.9초). non-fast-forward는 재발하지 않았다. `no-store` 없는 비교군이 없어 원인 확정은 아니다(가설 그대로). Programmers·SWEA는 앞 Accepted가 synced된 뒤 65초 이상 간격을 두고 돌렸고 간격 없는 비교군은 없다.
 
 | 명령 | 하는 일 |
 |---|---|
@@ -163,7 +163,7 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 **근거의 범위.**
 
 - 2026-11-30 LeetCode·Programmers에서 이 함수로 확인했다: page 열기, 언어 선택, code 넣기·되읽기, Run(채점 제출 없이).
-- 아직 이 함수로 돌지 않았다: 채점 클릭 이후(guard, 결과 대기, 결과 닫기, 관찰)와 SWEA 전 구간. 이 부분은 A2 조작 기록과 [`docs/platforms/`](platforms/)의 실측값을 따랐을 뿐이다. 첫 재현 실행이 처음 확인한다.
+- LeetCode의 채점 제출 경로(guard 통과, Accepted·Wrong Answer 결과 대기, 관찰)는 2026-11-30 A2.5에서 이 함수로 확인했다(채점 6회: Accepted 5, Wrong Answer 1). 다만 LeetCode의 `dismissVerdict`는 아무 동작도 하지 않아(다음 `openProblem`이 page를 다시 연다) 결과 닫기는 검증 범위 밖이다. Wrong Answer 판정은 첫 재현에서 h3 text 불일치로 timeout이 나 #135로 고친 뒤 통과했다. SWEA는 2026-11-30 채점 제출 0회로 page 조작만 확인했다: 언어 전환 popup(그 popup의 확인만 누름), `writeCode`(121줄 hash 일치), `runCode` dry-run 2회(예제 일치, Run은 1206 제출횟수 25/99를 올리지 않음), 2072 이동 뒤 contestProbId 일치, `readSweaSample`(다운로드 링크 줄 제거). 아직 이 함수로 돌지 않은 것: guard가 막는 경우, Programmers와 SWEA의 채점 제출 경로 전체(클릭 전 확인·클릭·결과 대기·결과 닫기·관찰. Programmers는 Run까지만, SWEA는 위 page 조작까지만 확인했다), 실제 결과 닫기.
 - 가짜 page 테스트(`pageOps.test.ts`)는 판단과 순서를 검사한다. `pageScript`를 실행하지 않으므로 selector의 근거가 아니다.
 - page 안 guard와 SWEA popup 판정은 happy-dom에서 실제 `pageScript`를 돌려 검사한다(`pageScript.dom.test.ts`). DOM 뼈대는 실측을 따라 지었지만 실측은 아니다.
 
