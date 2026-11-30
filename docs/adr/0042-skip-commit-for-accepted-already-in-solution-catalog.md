@@ -44,4 +44,4 @@ Catalog merge의 "같은 `acceptedSourceId`면 revision을 세지 않는다" 분
 
 Catalog가 틀리면 이 확인도 틀린다. 사용자가 Catalog 파일을 손으로 고쳐 다른 `lastAcceptedSourceId`를 넣으면 commit이 다시 생기고, 반대로 같은 값을 넣으면 실제로 반영되지 않은 Accepted를 건너뛴다. Catalog는 이 extension이 관리하는 파일이므로 이 위험은 받아들인다.
 
-처음 읽은 Catalog에서 건너뛰는 경우 branch ref 조회가 한 번 늘어난다. 건너뛸 때만 일어난다.
+처음 읽은 Catalog에서 건너뛰는 경우 branch ref 조회가 한 번 늘어났다(2026-11-30 이전 동작). 지금은 Catalog를 읽은 snapshot의 head를 쓰므로 추가 조회가 없다.
