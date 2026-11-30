@@ -231,7 +231,7 @@ export function pageScript(arg: PageOp): unknown {
     case "bodyText":
       return doc.body.innerText;
     case "leetcodeVerdictTexts":
-      // Accepted는 `[data-e2e-locator="submission-result"]`, Wrong Answer는 그것이 없고 `h3`에만 있다(2026-11-30 실측).
+      // Accepted는 `[data-e2e-locator="submission-result"]`, Wrong Answer는 그것이 없고 `h3`에만 있다. h3 text에는 `0 / 66 testcases passed`가 공백 없이 붙는다(2026-11-30 실측).
       return [text(doc.querySelector('[data-e2e-locator="submission-result"]')), ...[...doc.querySelectorAll("h3")].map(text)].filter(
         (value): value is string => value !== null
       );

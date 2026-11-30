@@ -231,10 +231,19 @@ export function programmersRunFinished(text: string): boolean {
 
 export type Verdict = "accepted" | "rejected" | "other";
 
+/** LeetCode 결과 문구. 결과 `h3`는 판정 뒤에 testcase 수 node가 공백 없이 붙는다(`Wrong Answer0 / 66 testcases
+ * passed`, 2026-11-30 실측). 판정 단독이거나, 그 뒤가 `N / M testcases passed` 꼴일 때만 그 판정으로 본다.
+ * 문제 page의 `Accepted 23,208,748/40M` 같은 통계 문구나 `Wrong Answers` 같은 다른 단어는 걸리지 않는다. */
+function leetcodeVerdict(value: string): Verdict {
+  const match = /^(Accepted|Wrong Answer)(?:\s*\d+\s*\/\s*\d+\s*testcases passed)?$/u.exec(value);
+
+  return match === null ? "other" : match[1] === "Accepted" ? "accepted" : "rejected";
+}
+
 /** 채점 결과 text를 판정한다. 기록된 문구만 판정하고 나머지는 `other`다.
  *
  * - leetcode: `[data-e2e-locator="submission-result"]` 또는 결과 `h3`의 text. 문제 page에도
- *   `Accepted 23,208,748/40M` 같은 문구가 있어 **정확히 같을 때만** 본다
+ *   `Accepted 23,208,748/40M` 같은 문구가 있어 **판정 단독이거나 testcase 수 꼴이 붙을 때만** 본다
  * - programmers: `#modal-dialog .modal-title`의 `정답입니다!`·`틀렸습니다!`
  * - swea: 결과 layer(`.popup_layer.show`) text가 `축하합니다. Pass입니다.`로 시작하거나 `fail 입니다`를 담는다.
  *   제출 확인 popup도 같은 `.popup_layer.show`라 둘 다 아니면 `other`다 */
@@ -243,7 +252,7 @@ export function classifyVerdict(platform: CodingPlatform, text: string): Verdict
 
   switch (platform) {
     case "leetcode":
-      return value === "Accepted" ? "accepted" : value === "Wrong Answer" ? "rejected" : "other";
+      return leetcodeVerdict(value);
     case "programmers":
       return value === "정답입니다!" ? "accepted" : value === "틀렸습니다!" ? "rejected" : "other";
     case "swea":
