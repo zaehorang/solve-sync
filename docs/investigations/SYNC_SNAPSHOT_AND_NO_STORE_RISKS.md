@@ -10,13 +10,13 @@
 
 ### 찾기 위한 증상 표현
 
-- 사용자가 Sync Branch를 `git push --force` 등으로 이전 commit까지 되감은 직후에 Accepted를 제출했는데, 되감으며 지운 풀이나 README 내용이 Sync Branch에 다시 나타났다.
+- Accepted의 sync가 진행 중일 때(branch HEAD를 읽은 뒤 ref update 전) 사용자가 Sync Branch를 `git push --force` 등으로 이전 commit까지 되감았는데, 되감으며 지운 풀이나 README 내용이 Sync Branch에 다시 나타났다. 되감기를 끝낸 뒤에 시작한 sync는 해당하지 않는다.
 - 지웠던 commit의 SHA가 새 commit의 조상으로 다시 보인다.
 - Sync History는 정상적인 `synced`다. 오류는 없다.
 
 ### 의심하는 경계 상황 (코드 경로로 본 추론)
 
-일반 sync는 `readBranchSnapshot`으로 branch head `S`와 그 tree를 읽고(`src/background/client/github.ts`), 그 tree에서 Catalog·README를 읽어 payload를 계산한 뒤, 같은 snapshot을 `commitFiles`의 `base`로 넘긴다. `commitFilesOnBase`는 blob·tree·commit을 차례로 만들고(`S`를 parent로) 마지막에 `PATCH /git/refs/heads/<branch>`를 `force: false`로 보낸다.
+일반 sync는 [`readBranchSnapshot`](../../src/background/client/github.ts#L287)으로 branch head `S`와 그 tree를 읽고, 그 tree에서 Catalog·README를 읽어 payload를 계산한 뒤, 같은 snapshot을 [`commitFiles`의 `base`로 넘긴다](../../src/background/sync.ts#L740). [`commitFilesOnBase`](../../src/background/client/github.ts#L492)는 blob·tree·commit을 차례로 만들고(`S`를 parent로) 마지막에 [`PATCH /git/refs/heads/<branch>`를 `force: false`로 보낸다](../../src/background/client/github.ts#L598). 이 PATCH가 새 SHA와 `force: false`만 보내고 예상 이전 SHA를 비교하는 조건을 담지 않는 것은 코드에서 확인했다.
 
 이 사이에 사용자가 branch를 `S`의 조상 `R`로 되감았다고 하자. 새 commit `N`의 parent는 `S`이고 `R`은 `S`의 조상이므로 `N`은 현재 ref(`R`)의 자손이다. 그러면 `force: false` ref update는 fast-forward로 성립해 성공할 수 있다. `R`과 `S` 사이의 commit이 `N`의 조상으로 branch에 다시 붙는다. non-fast-forward 거절이 없으므로 `onConflict` 재시도 경로도 타지 않는다.
 
@@ -84,7 +84,7 @@
 - 2026-11-30 ego 실제 제출 QA(LeetCode, run `leetcode-202611300149-133d`)에서 Java commit 약 45초 뒤의 C++ Accepted가 ref update에서 `Update is not a fast forward`(422)로 `github_conflict_failed`가 됐다.
 - 같은 날 `github:branches:list`가 약 60초 동안 지운 branch를 보여 줬다.
 - `no-store`를 건 뒤 같은 날 A2.5 재실행(run `leetcode-202611300512-1d71`)에서 Accepted 5회가 모두 `synced`였고 non-fast-forward는 재발하지 않았다. 그중 3회는 앞 Accepted의 synced를 관찰한 뒤 21~24초 만에(제출 시각끼리 약 32~34초) 이어서 냈다.
-- 코드와 stub 재현: HTTP cache(max-age=60)를 흉내 낸 fetch stub에서 head가 바뀐 뒤 commit하면 고치기 전 같은 오류가 났다(`src/background/client/github.test.ts`).
+- 코드와 stub 재현: HTTP cache(max-age=60)를 흉내 낸 [fetch stub](../../src/background/client/github.test.ts#L349)에서 head가 바뀐 뒤 commit하면 고치기 전 같은 오류가 났다. 이 stub은 head를 바꾸는 쪽이 누구든 같은 422를 만들고, `no-store`는 그 뒤 재시도가 최신 head를 읽게 할 뿐이다. 그래서 이 테스트는 "cache가 원인이다"가 아니라 "cache가 있으면 재시도도 실패한다"를 보인다.
 
 사실로 확인하지 못한 것:
 
@@ -97,14 +97,14 @@
 
 ### 찾기 위한 증상 표현
 
-- 같은 Sync Branch에 짧은 간격(대략 1분 안)으로 연속 Accepted를 sync했는데 `github_conflict_failed`(`Update is not a fast forward`)로 끝났다. `no-store`가 들어간 빌드에서 이것이 다시 나오면 가설이 틀린 것이다.
+- 같은 Sync Branch에 짧은 간격(대략 1분 안)으로 연속 Accepted를 sync했는데 `github_conflict_failed`(`Update is not a fast forward`)로 끝났다. 이 오류만으로는 원인을 가르지 못한다. 다른 writer가 head를 움직여도 첫 PATCH가 같은 422로 거절되고, 그 뒤 재시도가 성공하는지가 `no-store` 여부에 달린다.
 - Options에서 branch를 지웠는데 목록에 계속 보인다.
 
 ### 재현 시 수집할 근거
 
-- 실패한 GET의 응답 헤더(`Cache-Control`, `ETag`, `Age`)와 DevTools의 출처 열(`(disk cache)` 여부). **token은 가린다.**
-- 실패한 sync의 ref update 직전 branch head와 commit이 올라가 있던 head의 SHA, 그 사이 다른 writer의 commit 유무
-- 확정 수단: `no-store`를 뺀 빌드로 같은 연속 제출(약 45초 간격)을 반복해 실패가 재현되는지 본다. 재현되면 가설이 확정되고, 재현되지 않으면 다른 원인을 찾는다. 이 비교는 실제 채점 제출이 필요하므로 ego QA 승인 절차를 거친다([E2E](../E2E.md)).
+- **판정 기준**: 실패한 ref update(PATCH)의 base를 만든 **ref GET**이 (a) 어디서 응답했는가(DevTools의 `(disk cache)` 여부, `Age`·`Cache-Control`·`ETag` 헤더), (b) 어떤 SHA를 돌려줬는가, (c) 그 GET 시각에 GitHub의 실제 branch HEAD가 무엇이었는가(그 시각 전후의 push·commit 시각으로 복원한다)를 대조한다. GET이 cache에서 나왔고 돌려준 SHA가 당시 실제 HEAD와 다르면 cache 가설이 선다. GET이 네트워크에서 응답했는데 SHA가 실제 HEAD와 같았다면 그 뒤 다른 writer가 움직인 것이고 cache는 원인이 아니다. GET이 네트워크 응답인데 SHA가 실제 HEAD보다 낡았다면 GitHub 쪽 전파 지연이다.
+- 위 대조에 쓴 SHA들, 그 사이 다른 writer의 commit 유무, 각 요청의 시각. **token은 가린다.**
+- `no-store`를 뺀 빌드로 연속 제출을 반복해 422가 나는지 보는 비교는 보조 근거일 뿐이다. 422가 났다는 것만으로 cache를 확정하지 못하고, `no-store` 빌드에서 422가 나왔다는 것만으로 cache를 반증하지도 못한다(다른 writer의 첫 PATCH 거절은 `no-store`와 무관하게 난다). 이 비교는 실제 채점 제출이 필요하므로 ego QA 승인 절차를 거친다([E2E](../E2E.md)).
 
 ### 재현되면 검토할 변경
 
