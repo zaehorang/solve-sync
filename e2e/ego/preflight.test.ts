@@ -74,6 +74,10 @@ describe("preflight", () => {
     expect(await runPreflight(deps, { platform: "swea", loadedBuildId: BUILD_ID, approvalId: "ap-swea-missing-0000" })).toMatchObject({ ok: false });
     expect(await runPreflight(deps, { platform: "swea", loadedBuildId: BUILD_ID, approvalId: approvalFor("leetcode") })).toMatchObject({ ok: false });
 
+    writeApproval(deps.approvalDir, { ...readApproval(deps.approvalDir, approvalFor("swea")), closedAt: "2026-11-30T00:00:00Z", supersededBy: "ap-swea-202611300000-ffff" });
+    expect(await runPreflight(deps, { platform: "swea", loadedBuildId: BUILD_ID, approvalId: approvalFor("swea") })).toMatchObject({ ok: false });
+    writeApproval(deps.approvalDir, { ...readApproval(deps.approvalDir, approvalFor("swea")), closedAt: undefined, supersededBy: undefined });
+
     const used = readApproval(deps.approvalDir, approvalFor("swea"));
 
     writeApproval(deps.approvalDir, {

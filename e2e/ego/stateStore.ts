@@ -144,6 +144,9 @@ export interface Approval {
   /** 앞 승인이 있었으면 그 id와 새 승인이 필요한 이유. 장부로 남는다(`ego:approve`). */
   readonly supersedes?: string;
   readonly reason?: string;
+  /** 새 승인이 이 승인을 대체해 닫았다. 닫힌 승인으로는 preflight·허가·소비가 모두 거부된다. */
+  readonly closedAt?: string;
+  readonly supersededBy?: string;
   readonly submissions: readonly ApprovalSubmission[];
 }
 
@@ -195,6 +198,12 @@ export function readApproval(dir: string, approvalId: string): Approval {
 export function writeApproval(dir: string, approval: Approval): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(approvalPath(dir, approval.approvalId), `${JSON.stringify(approval, null, 2)}\n`, "utf8");
+}
+
+/** 새 승인 파일을 배타 생성(`wx`)한다. 같은 id가 이미 있으면 덮어쓰지 않고 throw한다. */
+export function writeNewApproval(dir: string, approval: Approval): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(approvalPath(dir, approval.approvalId), `${JSON.stringify(approval, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
 }
 
 /** 잠금 안에서 실행 상태와 그 run의 승인을 함께 다시 읽고 고쳐 쓴다. `fn`이 `null`을 돌려주면 아무것도 쓰지 않는다. */

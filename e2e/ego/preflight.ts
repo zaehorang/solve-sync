@@ -198,6 +198,10 @@ export async function runPreflight(
     return fail(`승인 ${approval.approvalId}의 플랫폼(${approval.platform})이 ${input.platform}이 아니다.`);
   }
 
+  if (approval.closedAt !== undefined) {
+    return fail(`승인 ${approval.approvalId}은 ${approval.supersededBy ?? "새 승인"}으로 대체되어 닫혔다. 새 승인의 id를 쓴다.`);
+  }
+
   if (approval.submissions.length >= approval.cap) {
     return fail(`승인 ${approval.approvalId}의 채점 제출 상한(${approval.cap})을 이미 다 썼다. 새 승인이 필요하다.`);
   }

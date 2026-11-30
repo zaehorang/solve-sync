@@ -338,3 +338,29 @@ describe("리뷰 blocker 재현", () => {
     expect(issue(world, "accepted-repeat", PRIMARY).ok).toBe(true);
   });
 });
+
+describe("닫힌(대체된) 승인", () => {
+  const closedApproval = (): Approval => ({ ...baseApproval(), closedAt: T0.toISOString(), supersededBy: "ap-leetcode-202611301300-cd34" });
+
+  it("닫힌 승인으로는 허가를 내지 않는다", () => {
+    const now = new Date(T0.getTime() + 1000);
+    const issued = issueTicket(freshlyConfirmed(baseState(), now), { stage: "accepted-primary", code: codeFor("accepted-primary"), ticketId: "t", now, approval: closedApproval() });
+
+    expect(issued.ok).toBe(false);
+  });
+
+  it("허가를 낸 뒤 승인이 닫히면 소비도 거부한다", () => {
+    const world = worldBefore("accepted-primary");
+    const issued = issue(world, "accepted-primary");
+
+    expect(issued.ok).toBe(true);
+
+    if (!issued.ok) {
+      return;
+    }
+
+    const consumed = consumeTicket(issued.state, consumeInput(issued.state, closedApproval(), T0));
+
+    expect(consumed.ok).toBe(false);
+  });
+});

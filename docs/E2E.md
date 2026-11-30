@@ -128,7 +128,7 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 | 명령 | 하는 일 |
 |---|---|
-| `npm run -s ego:approve -- --platform <p> [--swea-count <contestProbId>=<N> ...] [--supersedes <id> --reason "<…>"]` | **메인 세션이 사용자 승인을 받은 뒤에만**(사용자 승인 확인은 skill의 메인 세션 규칙이 맡는다. CLI는 알 수 없다). 승인 파일(`~/.solve-sync-ego/approvals/`, worktree 밖)을 만든다. 상한 6, SWEA는 승인 당시 두 문제의 `제출횟수 N`. 이 승인으로 만든 모든 run의 채점 제출이 여기 합산된다. 같은 플랫폼에 다 쓰지 않은 승인이 있으면 거부하고, 앞 승인이 있으면 `--supersedes`(가장 최근 승인)와 `--reason`을 요구해 장부에 남긴다 |
+| `npm run -s ego:approve -- --platform <p> [--swea-count <contestProbId>=<N> ...] [--supersedes <id> --reason "<…>"]` | **메인 세션이 사용자 승인을 받은 뒤에만**(사용자 승인 확인은 skill의 메인 세션 규칙이 맡는다. CLI는 알 수 없다). 승인 파일(`~/.solve-sync-ego/approvals/`, worktree 밖)을 만든다. 상한 6, SWEA는 승인 당시 두 문제의 `제출횟수 N`. 이 승인으로 만든 모든 run의 채점 제출이 여기 합산된다. 같은 플랫폼에 다 쓰지 않은 승인이 있으면 `--supersedes` 없이는 거부하고(대체하면 앞 승인은 닫힌다), 앞 승인이 있으면 `--supersedes`(가장 최근 승인)와 `--reason`을 요구해 장부에 남긴다 |
 | `npm run -s ego:build` | **항상 build한 뒤** `~/.solve-sync-ego/dist`로 mirror → `BUILD_ID` 기록. 대상은 이 경로 하나뿐이고 symlink는 거부한다. 이전 빌드를 재사용하는 옵션은 없다 |
 | `npm run -s ego:preflight -- --platform <p> --loaded-build-id "<확장이 읽은 값>" --approval <id>` | 승인(플랫폼·남은 예산), Verification Repository(표식 파일 포함), 로드된 빌드 확인 → run branch·nonce·상태 파일 생성. 실패하면 "제출하지 않는다" |
 | `npm run -s ego:preflight -- --confirm --run <id> [--require-auto-sync]` | ego 스크립트의 `observeExtension`이 확장에서 직접 읽어 상태 파일에 남긴 설정(60초 안, 이 run의 빌드)이 **지금 저장소의 표식**과 이번 run branch에 맞는지, 확장 자신의 token으로 저장소에 접근되는지 확인. 호출자는 값을 넘기지 않는다 |
