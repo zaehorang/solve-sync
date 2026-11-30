@@ -6,7 +6,7 @@
 
 ## 검증 기준 문제
 
-1206 View (`AV134DPqAA8CFAYh`). 문제당 제출 상한이 99회이므로 풀사이클 실행 횟수를 아껴 쓴다. 반복 제출 시 code에 실행마다 다른 nonce를 넣어, commit된 내용이 이번 실행의 것인지 확인할 수 있게 한다.
+1206 View (`AV134DPqAA8CFAYh`). 문제당 제출 상한이 99회이므로 ego QA 실행 횟수를 아껴 쓴다. 반복 제출 시 code에 실행마다 다른 nonce를 넣어, commit된 내용이 이번 실행의 것인지 확인할 수 있게 한다.
 
 바꾸면 이전 캡처와의 비교가 끊기므로 [`e2e/capture/baseProblems.ts`](../../e2e/capture/baseProblems.ts)와 함께 고친다.
 
@@ -201,17 +201,17 @@ Missing `contestProbId`/title/language와 empty code는 commit하지 않고 `swe
 - `sealed.spec.ts` + `drivers/swea.ts`: 캡처에서 온 결과 layer text가 Sync History까지 도달하고, 실패 text에서는 event가 0회다. 네트워크를 타지 않는다.
 - `github-write.spec.ts`: 합성 payload가 Verification Repository의 commit이 된다.
 - `contract.spec.ts`: 실제 page에 `input#contestProbId`, `h3.problem_title`, `select#sel_lang`, `.CodeMirror` host와 그 위의 editor instance가 아직 있다. **실행마다 로그인한다** — `SESSION` 쿠키가 브라우저 프로세스와 함께 사라진다.
-- `full-cycle.spec.ts`: 실제 제출 → 실제 commit. **MAIN world bridge 왕복이 여기서 실증된다** — SWEA code는 bridge로만 오고, 실행마다 붙는 nonce 주석이 commit된 파일에서 확인된다(2026-08-26).
+- ego QA(D 계층, `ego/`): 실제 제출 → 실제 commit. **MAIN world bridge 왕복이 여기서 실증된다** — SWEA code는 bridge로만 오고, 실행마다 붙는 nonce 주석이 commit된 파일에서 확인된다(2026-08-26 지금은 지운 Playwright 풀사이클, 2026-11-30 ego QA).
 - `swea-bridge.spec.ts`: bridge가 code를 읽지 못할 때 `swea_extract_failed`로 끝나고 commit이 생기지 않는다. 네트워크를 타지 않는다.
 
-**가상 스크롤 밖 줄도 온다.** 검증용 풀이를 123줄로 늘려 풀사이클을 돌렸더니 editor는 29줄만 렌더한 상태였고, commit된 파일은 123줄 전체였다(2026-08-26 실측, 제출 전 제출횟수 16/99). 풀사이클이 이제 매 실행마다 두 가지를 함께 단언한다 — 렌더된 `.CodeMirror-line` 수가 전체 줄 수보다 적을 것, 그리고 commit된 줄 수가 넣은 코드와 같을 것. 풀이가 짧아져 전부 렌더되면 첫 단언이 먼저 깨져 알려준다. **2026-08-31 재확인**: 같은 단언이 그대로 통과했다(전체 123줄 / 렌더 29줄, 제출 전 제출횟수 17/99). **2026-11-30 ego QA 재확인**(run `swea-202611300210-8034`, 제출 전 제출횟수 20/99): 전체 121줄 / 제출 직전 렌더 26줄이었고 commit된 파일은 121줄이며 hash가 editor 값과 같다(nonce 포함). Java·C++·2072 Python도 MAIN world bridge로 온 code가 hash까지 같았다. 이 확인은 풀사이클이 아니라 ego QA(D 계층)다.
+**가상 스크롤 밖 줄도 온다.** 검증용 풀이를 123줄로 늘려 풀사이클을 돌렸더니 editor는 29줄만 렌더한 상태였고, commit된 파일은 123줄 전체였다(2026-08-26 실측, 제출 전 제출횟수 16/99). 풀사이클은 매 실행마다 두 가지를 함께 단언했다 — 렌더된 `.CodeMirror-line` 수가 전체 줄 수보다 적을 것, 그리고 commit된 줄 수가 넣은 코드와 같을 것. **2026-08-31 재확인**: 같은 단언이 그대로 통과했다(전체 123줄 / 렌더 29줄, 제출 전 제출횟수 17/99). **2026-11-30 ego QA 재확인**(run `swea-202611300210-8034`, 제출 전 제출횟수 20/99): 전체 121줄 / 제출 직전 렌더 26줄이었고 commit된 파일은 121줄이며 hash가 editor 값과 같다(nonce 포함). Java·C++·2072 Python도 MAIN world bridge로 온 code가 hash까지 같았다. 이 확인은 풀사이클이 아니라 ego QA(D 계층)다. 렌더 줄 수는 그 실행에서 관찰한 값이다. **ego QA는 commit된 줄 수와 hash만 판정하고, 렌더된 줄 수가 전체보다 적은지는 단언하지 않는다.** 그래서 검증용 풀이가 짧아져 전부 렌더돼도 알려주지 않는다. 렌더 줄 수의 자동 단언은 후속 작업으로 남긴다. 릴리스에서는 [Manual Validation 8절](../MANUAL_VALIDATION.md#8-chrome-web-store-제출-전-release-smoke)대로 확인한다.
 
 **bridge 실패 수렴은 "editor instance가 없을 때"로 검증했다.** `e2e/swea-bridge.spec.ts`가 Sealed 뼈대(`.CodeMirror` host가 없다)에 auth와 settings를 심어 `setup_required`를 지나게 한 뒤, Sync History에 `failed` / `swea_extract_failed`가 남고 `commitSha`와 `solutionPath`가 null인 것을 본다. 재생 전에 bridge가 실제로 응답하는 것(`code: null`)을 먼저 확인하므로 bundle이 통째로 빠지면 그 확인이 먼저 깨진다.
 
 **진짜 bridge 미주입은 이 계층에서 만들지 않는다.** 숙제로 남겨둔 것이 아니라 다른 층이 이미 막고 있어서다.
 
 - `scripts/verify_extension_build.mjs`가 빌드마다 `content/sweaEditorBridge.js`가 `dist/`에 있고 manifest에 `world: MAIN`으로 선언됐는지 확인한다. 주입이 빠지면 런타임까지 가지 않고 빌드에서 걸린다.
-- bridge가 빠지면 SWEA code를 아예 못 가져오므로 풀사이클의 nonce 단언이 실패한다.
+- bridge가 빠지면 SWEA code를 아예 못 가져오므로 ego QA의 nonce·hash 판정이 실패한다.
 - 미주입과 editor instance 부재는 둘 다 empty code로 수렴해 `resolveSweaSource`의 같은 분기로 들어간다. 갈라지는 로직이 없다.
 
 그래서 여기서 실증한 조건은 "bridge는 살아 있고 editor instance가 없을 때"이고, 그것이 이 계층이 만들 수 있는 조건 전부다. 미주입 쪽 실패 경로가 같다는 것은 코드로만 확인됐다.
@@ -227,7 +227,7 @@ Missing `contestProbId`/title/language와 empty code는 commit하지 않고 `swe
 | 3 | layer가 기존 node의 visibility 변경이 아니라 새 node 추가로 나타난다 | 확인. 첫 신호가 `childList` 추가였고 이후 attribute 변경이 뒤따른다 |
 | 4 | 제출 전후로 page reload나 form navigation이 없다 | 확인. AJAX로만 처리된다 |
 | 5 | 실패 제출 문구가 Accepted 신호와 겹치지 않는다 | 확인. 컴파일 오류와 채점 실패 모두 실제 제출로 확인했고 commit이 생기지 않았다 |
-| 6 | MAIN world bridge가 화면 밖 줄을 포함해 전체 code를 반환한다 | 확인. 27줄만 렌더된 상태에서 55줄 전부를 돌려줬고 commit된 파일도 53줄 전체였다. 2026-08-26 풀사이클이 29줄 렌더 / 123줄 commit으로 자동 재확인한다 |
+| 6 | MAIN world bridge가 화면 밖 줄을 포함해 전체 code를 반환한다 | 확인. 27줄만 렌더된 상태에서 55줄 전부를 돌려줬고 commit된 파일도 53줄 전체였다. 2026-08-26 풀사이클이 29줄 렌더 / 123줄 commit으로 재확인했고, 2026-11-30 ego QA가 26줄 렌더 / 121줄 commit으로 다시 확인했다 |
 | 7 | `.CodeMirror` expando로 instance에 도달할 수 있다 | 확인 |
 
 전제 3이 이 구현의 분기점이었다. 기존 node의 visibility 전환이었다면 ADR 0022의 bounded mutation text traversal로는 감지되지 않아 Programmers 같은 presentation root tracker가 필요했다.

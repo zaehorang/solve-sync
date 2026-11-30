@@ -25,4 +25,4 @@
 - **에이전트의 조작은 selector가 낡으면 깨진다.** 풀사이클은 `e2e/capture/drivers.ts`의 고정 selector를 썼다. 에이전트는 매번 page를 보고 조작하므로 유연하지만 결과가 실행마다 같다고 보장하지 못한다. 그래서 성공 판정을 조작이 아니라 GitHub의 상태에 둔다. 실행에서 쓴 조작은 기록으로 남기고, 안정된 조작은 이후 제출 스크립트로 굳힌다.
 - **사전 조건이 하나 늘었다.** 확장의 GitHub App 설치 범위가 Verification Repository를 포함해야 한다. 포함하지 않으면 확장의 commit이 실패한다. 2026-11-29 A0 시점에는 포함하지 않았다. 그래서 제출 전 확인이 확장 자신의 token으로 저장소와 run branch를 읽을 수 있는지(`github:branches:list`, `github:connection:test`)를 강제하고, 못 읽으면 사람이 설치 범위에 추가하도록 멈춘다.
 - **순차 실행이라 느리다.** 플랫폼 셋을 한꺼번에 돌릴 수 없다.
-- 풀사이클은 이 결정과 같은 PR에서 지우지 않고 다음 PR([#125](https://github.com/zaehorang/solve-sync/issues/125))에서 지운다. 그때까지 두 경로가 공존한다.
+- 풀사이클은 이 결정과 같은 PR에서 지우지 않고 다음 PR([#125](https://github.com/zaehorang/solve-sync/issues/125))에서 지운다. 그때까지 두 경로가 공존한다. 2026-11-30 #125로 지웠고 지금은 ego QA만 남았다.

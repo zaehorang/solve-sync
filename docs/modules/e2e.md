@@ -17,6 +17,7 @@
 ## Common changes
 - 새 Coding Platform 추가 → [`drivers/`](../../e2e/drivers/)에 driver 파일 하나를 만들고 [`drivers/index.ts`](../../e2e/drivers/index.ts)에 한 줄로 등록한다. 등록한 것만 spec이 돈다.
 - fixture 갱신 → `npm run e2e:capture`로 다시 캡처한다. 손으로 고치지 않는다. 실측이 아닌 fixture는 이 계층이 없애려는 문제 그 자체다.
+- 실제 채점 제출을 하는 Playwright spec을 추가 → [`support/liveSubmitSpecs.ts`](../../e2e/support/liveSubmitSpecs.ts)에 더한다. 기본 실행(`npm run e2e`, CI)이 그 spec을 빼고 캡처 설정만 고른다. env guard만으로는 남은 env에 풀린다.
 - ego QA의 단계나 기댓값을 바꿈 → [`ego/stages.ts`](../../e2e/ego/stages.ts)의 `STAGE_PLAN`, [`ego/judge.ts`](../../e2e/ego/judge.ts)의 `EXPECTED_COMMITS`와 [`docs/E2E.md`](../E2E.md)의 단계별 기댓값 표, `/ego-qa` skill의 단계 표를 같은 PR에서 맞춘다. 갈라지면 에이전트가 표와 다른 것을 제출한다.
 - ego 제출 스크립트의 selector·결과 문구를 바꿈 → 실제 page(ego "solve-sync QA" profile)에서 **채점 제출 없이** 확인한 뒤 [`pageOps.ts`](../../e2e/ego/pageOps.ts)·[`submitLogic.ts`](../../e2e/ego/submitLogic.ts)의 주석에 날짜와 함께 적는다. page 열기·언어 선택·code 넣기·Run은 제출 횟수를 쓰지 않는다.
 - 계층을 추가하거나 실행 조건을 바꿈 → [`docs/E2E.md`](../E2E.md)의 해당 절과 CI job 배선을 함께 본다.

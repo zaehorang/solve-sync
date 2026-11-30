@@ -44,8 +44,8 @@ export type RuntimeResponse<T> = RuntimeSuccess<T> | RuntimeFailure;
 
 /** 확장 page를 열 수 있는 최소 표면.
  *
- * `LoadedExtension`을 그대로 받지 않는다. 풀사이클은 Verification Profile을
- * 직접 띄우므로 그 타입을 만들지 않는다. */
+ * `LoadedExtension`보다 좁게 받는다. page를 여는 데는 context와 확장 ID만
+ * 있으면 된다. */
 export interface ExtensionPageTarget {
   readonly context: BrowserContext;
   extensionId(): Promise<string>;

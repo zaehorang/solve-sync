@@ -65,7 +65,7 @@ _Avoid_: Detection result, accepted state, snapshot
 _Avoid_: Mock e2e, offline test, integration test
 
 **Live E2E**:
-실제 Coding Platform 페이지를 열어 수행하는 검증. Contract Check와 실제 제출을 하는 ego QA, 그리고 ego QA가 대체하는 풀사이클이 여기 속한다. 로그인 세션이 필요하므로 CI에 배선하지 않는다.
+실제 Coding Platform 페이지를 열어 수행하는 검증. Contract Check와 실제 제출을 하는 ego QA가 여기 속한다. 로그인 세션이 필요하므로 CI에 배선하지 않는다.
 _Avoid_: Real test, production test, smoke test
 
 **Contract Check**:
@@ -77,7 +77,7 @@ _Avoid_: Selector test, health check, monitoring
 _Avoid_: GitHub smoke test, write test
 
 **풀사이클**:
-실제 계정으로 실제 채점 제출을 해서 Accepted 감지부터 Verification Repository의 commit까지 전 구간을 태우는 Playwright 기반 Live E2E. 제출은 되돌릴 수 없어 릴리스 전에 사람이 실행한다. ego QA로 대체되며 다음 PR에서 지운다([ADR 0048](docs/adr/0048-ego-qa-for-live-submission-verification.md)).
+ego QA 전에 실제 제출 검증을 하던 Playwright 기반 Live E2E(`e2e/full-cycle.spec.ts`). ego QA로 대체되어 지웠다([ADR 0048](docs/adr/0048-ego-qa-for-live-submission-verification.md)). 날짜가 붙은 과거 관찰("2026-08-26 풀사이클로 실증")에만 쓴다. 지금의 실제 제출 검증은 ego QA라고 쓴다.
 _Avoid_: Full e2e, live submit test
 
 **ego QA**:

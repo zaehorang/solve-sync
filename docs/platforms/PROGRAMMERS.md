@@ -82,7 +82,7 @@ Fresh Accepted를 확정한 즉시 다음 값을 한 번 읽어 immutable `Progr
 
 **[실증 2026-08-25]** 갱신된다. 캡처가 editor 내용을 기본 template에서 검증용 풀이로 통째로 바꾼 직후 `textarea#code.value`를 쟀더니 CodeMirror instance의 `getValue()`와 정확히 같았고(6줄 / 91자), 넣으려던 코드와도 일치했다. 정답·오답 캡처 양쪽에서 같은 값이 나왔다 — [`e2e/fixtures/programmers/`](../../e2e/fixtures/programmers/)의 `codeSource` 필드가 근거다. SWEA `textarea#textSource`에서 확인된 stale 문제는 Programmers에는 없다.
 
-다만 이 측정은 6줄짜리 짧은 풀이로 한 것이다. **2026-08-31에 풀사이클을 다시 돌려 실제 제출이 실제 commit이 되는 것을 재확인했지만, 이 한계는 그대로다** — 그 계층의 검증용 풀이가 5줄이라 화면 밖 줄을 태우지 못한다. SWEA는 검증용 풀이를 123줄로 늘려 이 질문을 닫았으므로, 여기서도 같은 방법을 쓸 수 있다. **2026-11-30 ego QA(run `programmers-202611300200-22c0`)에서 45줄 Python3 풀이로 확인했다.** `textarea#code`도 45줄이었고 commit된 Solution File도 45줄이며 hash가 같았다(첫 Accepted와 같은 code의 두 번째 Accepted 둘 다). 이 45줄 사례에서는 잘리거나 늘지 않았다(hash는 제출 직전 editor 값과 Solution File을 대조했다). 더 긴 풀이는 보지 않았다. 가상 스크롤의 영향을 받는 것은 rendered line DOM이지 textarea가 아니므로 잘릴 이유는 없지만, 실측하지 않은 것은 실측하지 않은 것이다. `.cm-line` 같은 rendered line DOM은 화면에 보이는 줄만 반영할 수 있으므로 source of truth로 사용하지 않는다. `textarea#code`가 없거나 `value`가 비어 있으면 extraction failure다.
+다만 이 측정은 6줄짜리 짧은 풀이로 한 것이다. **2026-08-31에 풀사이클을 다시 돌려 실제 제출이 실제 commit이 되는 것을 재확인했지만, 이 한계는 그대로다** — 그 계층의 검증용 풀이가 5줄이라 화면 밖 줄을 태우지 못했다. SWEA는 검증용 풀이를 123줄로 늘려 이 질문을 닫았으므로, 여기서도 같은 방법을 쓸 수 있다. **2026-11-30 ego QA(run `programmers-202611300200-22c0`)에서 45줄 Python3 풀이로 확인했다.** `textarea#code`도 45줄이었고 commit된 Solution File도 45줄이며 hash가 같았다(첫 Accepted와 같은 code의 두 번째 Accepted 둘 다). 이 45줄 사례에서는 잘리거나 늘지 않았다(hash는 제출 직전 editor 값과 Solution File을 대조했다). 더 긴 풀이는 보지 않았다. 가상 스크롤의 영향을 받는 것은 rendered line DOM이지 textarea가 아니므로 잘릴 이유는 없지만, 실측하지 않은 것은 실측하지 않은 것이다. `.cm-line` 같은 rendered line DOM은 화면에 보이는 줄만 반영할 수 있으므로 source of truth로 사용하지 않는다. `textarea#code`가 없거나 `value`가 비어 있으면 extraction failure다.
 
 **[실측 2026-11-30] CodeMirror API로 바꾸면 `textarea#code`가 바로 따라오지 않는다.** ego에서 CodeMirror instance에 `setValue()`로 다른 code를 넣자 editor의 `getValue()`는 곧바로 바뀌었지만 `textarea#code.value`는 5초 뒤에도 앞 code였다. `코드 실행`(`#run-code`)을 누른 뒤에는 editor와 같아졌다. 2026-08-25의 "갱신된다"는 키 입력(`insertText`) 경로의 측정이었다. 사용자의 키 입력에서는 문제가 아니지만, 확장은 이 textarea를 읽으므로 API로 code를 넣는 검증 도구는 Run으로 맞춘 뒤 제출한다. 채점 제출만으로 textarea가 맞춰지는지는 재지 않았다(A2의 Programmers 제출 6회는 commit hash가 editor와 같았지만 각 제출 전에 Run을 했는지 기록이 없다).
 
@@ -113,7 +113,7 @@ Language registry에 없는 language(Programmers가 제공하는 C#, Ruby 등)�
 - `e2e/sealed.spec.ts` + `e2e/drivers/programmers.ts`: 프로덕션 빌드 산출물을 실제 Chrome에 로드해 캡처에서 온 `.modal-title` text가 Sync History까지 도달하는지 본다. **visibility 판정이 computed style에 의존해 Vitest로는 원리상 덮이지 않는 구간이다.** 재생은 캡처대로 두 batch로 나눈다 — 합쳐도 통과하지만 그 통과는 state를 batch 사이에 들고 가지 않는 구현도 함께 통과시킨다.
 
 - `e2e/contract.spec.ts` + `e2e/drivers/programmers.ts`: 실제 page에 `#modal-dialog`가 아직 있고 **제출 전에는 숨어 있으며 속이 비어 있다**(2026-08-26 실측: `innerHTML.length`가 0이고 `.modal-title`은 결과가 올 때 함께 만들어진다). `textarea#code`가 값을 들고 있고, 언어는 adapter의 후보 목록 중 여섯 번째인 `[data-language].active`에서 온다.
-- `e2e/full-cycle.spec.ts`: 실제 제출 → 실제 commit (2026-08-26 실증).
+- ego QA(D 계층, [E2E](../E2E.md#ego-qa)): 실제 제출 → 실제 commit. 2026-08-26에는 지금은 지운 Playwright 풀사이클로 실증했다.
 
 대표 검증은 `npm test -- src/content/platforms src/content/acceptedEventController.test.ts`로 실행한다. Sealed E2E는 `npm run build && npx playwright test e2e/sealed.spec.ts`다.
 

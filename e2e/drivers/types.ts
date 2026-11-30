@@ -55,10 +55,10 @@ export interface PlatformE2EDriver {
    * **없을 수 있다.** LeetCode payload에는 code도 제목도 없고 background가
    * GraphQL로 조회하는데, 그 조회에는 플랫폼 로그인 세션과 실제 제출 기록이
    * 필요하다. 합성 payload로는 `leetcode_fetch_failed`로 끝난다. 그 플랫폼의
-   * GitHub write 경로는 풀사이클이 실증한다. */
+   * GitHub write 경로는 ego QA(D 계층)가 실증한다. */
   syntheticPayload?(): AcceptedDetectedPayload;
 
-  /** Contract Check와 풀사이클이 여는 기준 문제 URL.
+  /** Contract Check가 여는 기준 문제 URL.
    *
    * 플랫폼마다 고정한다. 같은 문제로 반복해야 결과를 비교할 수 있고,
    * 실사용 풀이와 겹치지 않아야 Sync Deduplication Key가 오염되지 않는다. */
