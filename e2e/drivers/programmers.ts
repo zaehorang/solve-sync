@@ -121,7 +121,7 @@ export const programmersDriver: PlatformE2EDriver = {
   },
 
   /** Adapter가 의존하는 셋을 본다. 제출하지 않으므로 결과 modal의 **내용**은
-   * 볼 수 없다 — 그건 풀사이클의 몫이다. 여기서 답하는 것은 "판정이 걸릴
+   * 볼 수 없다 — 그건 ego QA(D 계층)의 몫이다. 여기서 답하는 것은 "판정이 걸릴
    * 자리와 code 출처가 아직 있는가"다. */
   async assertContract(page: Page): Promise<void> {
     const state = await page.evaluate(() => {

@@ -105,9 +105,9 @@ Vitest에서 다음을 검증한다.
 
 `e2e/contract.spec.ts`는 실제 `/problems/two-sum/`을 열어 판정 규칙이 실제 page 문구와 아직 맞물리는지 본다. 이 플랫폼은 공개 route라 로그인이 필요 없어 셋 중 가장 싸게 자주 돌릴 수 있다. **headed로만 된다** — headless는 Cloudflare가 막는다(2026-08-25 실측).
 
-`e2e/full-cycle.spec.ts`가 실제 제출 → GraphQL source 조회 → 실제 commit을 실증한다(2026-08-26). commit된 code에 실행마다 붙는 nonce가 들어 있어 stale Accepted 재사용이면 그 자리에서 드러난다.
+실제 제출 → GraphQL source 조회 → 실제 commit은 D 계층인 ego QA([E2E](../E2E.md#ego-qa))가 실증한다. 2026-08-26에는 지금은 지운 Playwright 풀사이클로 실증했다. commit된 code에 실행마다 붙는 nonce가 들어 있어 stale Accepted 재사용이면 그 자리에서 드러난다.
 
-**GitHub write 계층은 이 플랫폼을 돌지 않는다.** code도 제목도 background가 GraphQL로 조회하고 그 조회에는 플랫폼 로그인 세션과 실제 제출 기록이 필요해, 합성 payload로는 `leetcode_fetch_failed`로 끝난다(2026-08-25 실측). 그 경로는 풀사이클이 실증한다.
+**GitHub write 계층은 이 플랫폼을 돌지 않는다.** code도 제목도 background가 GraphQL로 조회하고 그 조회에는 플랫폼 로그인 세션과 실제 제출 기록이 필요해, 합성 payload로는 `leetcode_fetch_failed`로 끝난다(2026-08-25 실측). 그 경로는 ego QA(D 계층)가 실증한다.
 
 **ego QA 실측(2026-11-30, run `leetcode-202611300149-133d`, BUILD_ID `a7ef1d5 src=c6055ce486bc`): 부분 실증이었다.** 실제 제출 → GraphQL source 조회 → 확장의 GitHub App token commit이 Python3 rev 1·rev 2와 Java rev 1에서 통과했다(nonce·hash·줄 수 일치). 이어서 Java commit 약 45초 뒤의 C++ Accepted는 감지됐지만 ref update가 non-fast-forward로 거절돼 `github_conflict_failed`가 됐고 commit되지 않았다. 원인으로 의심한 branch ref 응답의 브라우저 HTTP cache는 [ARCHITECTURE](../ARCHITECTURE.md)의 `no-store` 규칙으로 막았지만 가설이다. 그 수정 뒤 2026-11-30 A2.5 재실행(run `leetcode-202611300512-1d71`, BUILD_ID `aeffa83 src=e3c6fba27806`)은 7단계 모두 통과했다. Accepted 5회가 모두 synced였고 non-fast-forward는 재발하지 않았다. 그중 Java·C++·이동 문제 3회는 앞 Accepted의 synced를 관찰한 뒤 21~24초 만에(제출 시각끼리 약 32~34초) 이어서 냈다. `no-store` 없는 비교군이 없어 원인이 HTTP cache였다는 것은 확정이 아니다.
 

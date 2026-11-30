@@ -8,7 +8,6 @@ import {
   formatPreflight,
   type PreflightObservations
 } from "./preflight";
-import { preflightFailure } from "../globalSetup";
 
 const token = "test-token-value";
 
@@ -36,7 +35,6 @@ function observations(
   return {
     distManifestExists: true,
     envFileExists: true,
-    liveSubmitKeyPresent: false,
     playwrightChromiumInstalled: true,
     verificationProfileExists: true,
     githubTokenPresent: true,
@@ -66,7 +64,6 @@ describe("E2E 사전 점검", () => {
       "dist",
       "env",
       "chromium",
-      "live-submit",
       "github",
       "swea",
       "profile"
@@ -78,19 +75,7 @@ describe("E2E 사전 점검", () => {
     expect(detectPreflightMode({ E2E_CHECK: "1" })).toBe("check");
   });
 
-  it("환경 점검은 E2E_LIVE_SUBMIT 키가 남아 있으면 실패로 표시한다", async () => {
-    const items = buildPreflightItems("check", observations({ liveSubmitKeyPresent: true }));
-
-    expect(items.find((item) => item.id === "live-submit")?.status).toBe("failed");
-
-    const found = await collectPreflightObservations({ E2E_LIVE_SUBMIT: "" }, async () => ({
-      status: 200
-    }));
-
-    expect(found.liveSubmitKeyPresent).toBe(true);
-  });
-
-  it("로그인·SWEA 캡처·Contract Check·풀사이클에 관련 항목만 표시한다", () => {
+  it("로그인·SWEA 캡처·Contract Check에 관련 항목만 표시한다", () => {
     expect(buildPreflightItems("login", observations()).map((item) => item.id)).toEqual([
       "dist",
       "profile"
@@ -104,17 +89,11 @@ describe("E2E 사전 점검", () => {
       "swea",
       "profile"
     ]);
-    expect(buildPreflightItems("live-submit", observations()).map((item) => item.id)).toEqual([
-      "dist",
-      "github",
-      "swea",
-      "profile"
-    ]);
   });
 
   it("dist와 환경 변수 반쪽 설정을 누락으로 표시한다", () => {
     const items = buildPreflightItems(
-      "live-submit",
+      "check",
       observations({
         distManifestExists: false,
         githubTokenPresent: false,
@@ -190,12 +169,11 @@ describe("E2E 사전 점검", () => {
         return new Response(null, { status });
       }
     );
-    const items = buildPreflightItems("live-submit", result);
-    const output = formatPreflight("live-submit", items);
+    const items = buildPreflightItems("check", result);
+    const output = formatPreflight("check", items);
 
     expect(result.githubProbe?.kind).toBe(kind);
     expect(output).not.toContain(token);
-    expect(preflightFailure("live-submit", items) ?? "").not.toContain(token);
   });
 
   it("fetch 오류를 network-error로 수렴하고 token을 숨긴다", async () => {
@@ -211,20 +189,9 @@ describe("E2E 사전 점검", () => {
         throw new Error("network failed");
       }
     );
-    const items = buildPreflightItems("live-submit", result);
+    const items = buildPreflightItems("check", result);
 
     expect(result.githubProbe).toEqual({ kind: "network-error" });
-    expect(formatPreflight("live-submit", items)).not.toContain(token);
-    expect(preflightFailure("live-submit", items)).not.toContain(token);
-  });
-
-  it("풀사이클에서만 준비되지 않은 GitHub write를 중단 사유로 만든다", () => {
-    const items = buildPreflightItems(
-      "live-submit",
-      observations({ githubProbe: { kind: "failed", status: 401 } })
-    );
-
-    expect(preflightFailure("default", items)).toBeNull();
-    expect(preflightFailure("live-submit", items)).toContain("풀사이클을 시작하지 않는다");
+    expect(formatPreflight("check", items)).not.toContain(token);
   });
 });

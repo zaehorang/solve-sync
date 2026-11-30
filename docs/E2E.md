@@ -1,6 +1,6 @@
 # 검증 하네스
 
-> **Description**: Sealed E2E, GitHub write, Contract Check, ego QA와 풀사이클을 실행하는 하네스다. 계층의 정의와 각 계층이 잡지 못하는 것은 [Coding Platform 연동 계약](platforms/README.md#검증-공통-계약)을 따른다.
+> **Description**: Sealed E2E, GitHub write, Contract Check, ego QA를 실행하는 하네스다. 계층의 정의와 각 계층이 잡지 못하는 것은 [Coding Platform 연동 계약](platforms/README.md#검증-공통-계약)을 따른다.
 
 ## 왜 `src/` 밖인가
 
@@ -33,8 +33,8 @@ npm run e2e
 
 실행 전 사전 점검이 필요한 준비물을 `준비됨`·`누락`·`확인 실패`로 출력한다.
 기본 E2E에서 GitHub 설정이 없거나 확인에 실패해도 경고만 남기고 진행한다. 그래서
-fork PR도 Sealed E2E를 실행할 수 있다. 반면 `E2E_LIVE_SUBMIT=1` 풀사이클은 GitHub
-설정이 없거나 Repository 확인에 실패하면 실제 제출 전에 즉시 멈춘다.
+fork PR도 Sealed E2E를 실행할 수 있다. Playwright 사전 점검은 어느 실행도 멈추지
+않는다. 실제 제출 앞의 확인은 ego QA의 사전 확인(`ego:preflight`)이 맡는다.
 
 `dist/manifest.json`이 없으면 모든 실행에서 `npm run build` 안내를 남긴다. Contract
 Check처럼 확장을 로드하지 않는 계층도 있으므로, 사전 점검 자체는 이를 실패로
@@ -65,11 +65,11 @@ npm run e2e:capture:swea   # SWEA는 로그인과 정답·오답 캡처를 한 �
 
 | | 세션이 사는 곳 | 자동 로그인 | 이유 |
 | --- | --- | --- | --- |
-| LeetCode | Verification Profile의 쿠키 | **하지 않는다** | Cloudflare Turnstile이 붙어 있어 자동 입력 자체가 bot 판정 위험이다. 한 번 걸리면 그 계정으로 도는 캡처·Contract Check·풀사이클이 전부 막힌다 |
+| LeetCode | Verification Profile의 쿠키 | **하지 않는다** | Cloudflare Turnstile이 붙어 있어 자동 입력 자체가 bot 판정 위험이다. 한 번 걸리면 그 계정으로 도는 캡처·Contract Check가 전부 막힌다 |
 | Programmers | Verification Profile의 쿠키 | **하지 않는다** | 검증 계정이 Google 로그인이다. 자동화하려면 Google의 인증 흐름을 타야 하고 거기서 2단계 인증과 bot 판정에 걸린다 |
 | SW Expert Academy | 브라우저 프로세스 안에만 | **한다** | `SESSION` 쿠키가 만료 기한 없이 발급되는 진짜 session cookie라 브라우저가 꺼지면 사라진다. 실행마다 로그인이 필요해 선택지가 없었다 |
 
-**쿠키로 사는 둘은 그 쿠키가 만료되면 실행을 실패시키지 않고 사람을 기다린다.** 창을 띄운 채 최대 5분 멈추고, 로그인하면 그대로 이어서 진행한다. 실패시키면 사람이 로그인하고 명령을 다시 치는 두 단계가 되는데, 브라우저를 세우고 설정을 심는 앞단이 길어 다시 도는 비용이 크다. 구현은 [`support/manualLogin.ts`](../e2e/support/manualLogin.ts)에 있고 풀사이클과 Contract Check가 함께 쓴다.
+**쿠키로 사는 둘은 그 쿠키가 만료되면 실행을 실패시키지 않고 사람을 기다린다.** 창을 띄운 채 최대 5분 멈추고, 로그인하면 그대로 이어서 진행한다. 실패시키면 사람이 로그인하고 명령을 다시 치는 두 단계가 된다. 구현은 [`support/manualLogin.ts`](../e2e/support/manualLogin.ts)에 있고 Contract Check와 SWEA 로그인([`capture/sweaLogin.ts`](../e2e/capture/sweaLogin.ts))이 함께 쓴다.
 
 **실패 trace에 로그인 흐름이 남는다.** `playwright.config.ts`가 `trace: "retain-on-failure"`라, 사람이 로그인하는 동안의 navigation과 화면 snapshot이 실패 시 trace에 보존된다. Programmers는 Google 로그인이라 여기에 인가 코드가 query로 실린 callback URL이 들어갈 수 있다. `.env`의 자격증명 자체는 새지 않지만(대기 경로는 platform 이름만 찍는다) **실패한 실행의 `test-results/`를 공유하거나 issue에 첨부하지 않는다.** 실패 메시지에는 URL 전체 대신 origin만 남긴다.
 
@@ -122,7 +122,7 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 ## ego QA
 
-**실제 계정으로 실제 채점 제출을 한다.** D 계층이다. Playwright 풀사이클을 대체하며([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)), 사전 확인·제출 허가·사후 판정은 CLI가, page 조작은 [`pageOps.ts`](../e2e/ego/pageOps.ts)의 함수가 하고, QA 에이전트는 ego 스크립트에서 그 함수와 CLI를 순서대로 부른다. 절차는 `/ego-qa` skill([`.claude/skills/ego-qa/SKILL.md`](../.claude/skills/ego-qa/SKILL.md))이 정한다. **사용자가 플랫폼 하나 단위로 승인한 실행만 제출한다.**
+**실제 계정으로 실제 채점 제출을 한다.** D 계층이다([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)). 사전 확인·제출 허가·사후 판정은 CLI가, page 조작은 [`pageOps.ts`](../e2e/ego/pageOps.ts)의 함수가 하고, QA 에이전트는 ego 스크립트에서 그 함수와 CLI를 순서대로 부른다. 절차는 `/ego-qa` skill([`.claude/skills/ego-qa/SKILL.md`](../.claude/skills/ego-qa/SKILL.md))이 정한다. **사용자가 플랫폼 하나 단위로 승인한 실행만 제출한다.**
 
 **첫 실제 제출 실행(2026-11-30, ego lite 0.6.4.22).** Programmers·SWEA는 7단계 모두 통과했다. LeetCode는 `accepted-cpp`에서 `github_conflict_failed`(ref update non-fast-forward)로 멈춰 `accepted-moved`를 실행하지 못했다. 이 실패를 막으려고 PR #132가 GitHub 요청을 `no-store`로 바꿨지만, 원인이 HTTP cache라는 것은 가설이고 실제 응답 헤더는 측정하지 않았다([ARCHITECTURE](ARCHITECTURE.md), `GitHubClient` 요청의 cache 규칙). A2.5 재실행(2026-11-30, run `leetcode-202611300512-1d71`)에서 LeetCode도 7단계 모두 통과했다. Java·C++·이동 문제 Accepted 3회는 앞 Accepted의 synced를 관찰한 뒤 21~24초 만에(제출 시각끼리는 약 32~34초 간격) 이어서 제출했고, 그 3회를 포함한 Accepted 5회가 모두 synced였다. 나머지 둘은 Run·오답 제출을 거쳐 간격이 길었다(두 번째 Accepted는 앞 synced 관찰 뒤 124.9초). non-fast-forward는 재발하지 않았다. `no-store` 없는 비교군이 없어 원인 확정은 아니다(가설 그대로). Programmers·SWEA는 앞 Accepted가 synced된 뒤 65초 이상 간격을 두고 돌렸고 간격 없는 비교군은 없다.
 
@@ -210,37 +210,14 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
   ```
 
   형식은 [`verificationMarker.ts`](../e2e/ego/verificationMarker.ts)가 정한다.
-- run branch 이름은 `e2e/run-{생성 시각 ms}-{uuid}`다. 끊긴 실행이 남긴 branch는 다음 사전 확인이 쓸어내는데, **이 형식의 branch만, 이름의 생성 시각과 끝 commit 시각이 모두 2시간 넘은 것만** 지운다(commit이 없는 새 branch의 끝 commit 시각은 default branch의 것이라 오래돼 보이므로 생성 시각이 먼저 막고, 오래전에 만든 branch라도 최근 commit이 있으면 쓰이는 중이다). 삭제 응답이 404(이미 없음)가 아니면서 실패(422 등)면 실패로 끝난다. 사람이 만든 `e2e/...` branch와 이전 형식(`e2e/{uuid}`)은 건드리지 않는다. 이전 형식이 남아 있으면 사람이 지운다. Playwright의 GitHub write 계층과 풀사이클도 같은 함수를 쓴다.
+- run branch 이름은 `e2e/run-{생성 시각 ms}-{uuid}`다. 끊긴 실행이 남긴 branch는 다음 사전 확인이 쓸어내는데, **이 형식의 branch만, 이름의 생성 시각과 끝 commit 시각이 모두 2시간 넘은 것만** 지운다(commit이 없는 새 branch의 끝 commit 시각은 default branch의 것이라 오래돼 보이므로 생성 시각이 먼저 막고, 오래전에 만든 branch라도 최근 commit이 있으면 쓰이는 중이다). 삭제 응답이 404(이미 없음)가 아니면서 실패(422 등)면 실패로 끝난다. 사람이 만든 `e2e/...` branch와 이전 형식(`e2e/{uuid}`)은 건드리지 않는다. 이전 형식이 남아 있으면 사람이 지운다. Playwright의 GitHub write 계층도 같은 함수를 쓴다.
 
-## 풀사이클
+## 지운 풀사이클
 
-> **이 계층은 ego QA로 대체됐고 다음 PR([#125](https://github.com/zaehorang/solve-sync/issues/125))에서 지운다.** 그때까지 코드와 명령은 남아 있다. 릴리스 전 D 계층은 위 "ego QA"로 수행한다.
+ego QA 전의 D 계층은 Playwright 풀사이클(`e2e/full-cycle.spec.ts`)이었고 [#125](https://github.com/zaehorang/solve-sync/issues/125)에서 지웠다([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)). 그 계층에서 잰 사실 중 다른 문서가 가리키는 것만 남긴다.
 
-**실제 계정으로 실제 채점 제출을 한다.** 되돌릴 수 없고 계정에 영구 기록이 남는다. SWEA는 문제당 제출 상한이 99회다.
-
-```bash
-npm run e2e:login                                    # 1회. 사람이 세 플랫폼에 로그인
-E2E_LIVE_SUBMIT=1 npm run e2e:full-cycle             # 셋 다
-E2E_LIVE_PLATFORM=swea E2E_LIVE_SUBMIT=1 npm run e2e:full-cycle   # 하나만
-```
-
-이 계층만이 실증하는 것은 **실제 플랫폼 DOM에서 난 실제 Accepted가 실제 GitHub commit이 되는 전 구간**이다. 앞의 세 계층은 각자 그 일부만 본다.
-
-제출은 [`capture/drivers.ts`](../e2e/capture/drivers.ts)를 그대로 쓴다. selector를 두 곳에 두면 하나가 조용히 낡는다.
-
-### 제출 앞에 문이 다섯 있다
-
-제출은 되돌릴 수 없으므로 확인을 전부 제출 앞에 세웠다.
-
-1. **대상 저장소.** 설정을 심은 뒤 되읽어 Verification Repository인지 확인한다. 아니면 제출하지 않는다 — 그 실수는 사용자의 실사용 Sync Repository에 쓴다.
-2. **로그인.** 로그아웃 상태면 editor도 제출 control도 없고 Playwright는 test timeout까지 조용히 기다린다(실측: 10분을 그렇게 썼다). 곧바로 `npm run e2e:login`을 하라고 말하고 멈춘다.
-3. **dry-run.** 채점 없이 먼저 돌려 예제 입출력과 대조한다. SWEA가 여기 해당하고 제출 상한이 있어 값이 가장 크다.
-4. **코드 nonce.** 실행마다 주석 한 줄을 덧붙인다. commit된 내용에 이번 실행의 nonce가 있는지로 **방금 만들어진 commit인지 앞선 실행이 남긴 것인지**를 가른다.
-5. **가상 스크롤(SWEA만).** 렌더된 `.CodeMirror-line` 수가 전체 줄 수보다 적은지 본다. 전부 렌더되면 화면 밖 줄을 검증하지 못한 채 통과하므로 제출 전에 멈춘다. 이때 제출 전 제출횟수도 log에 남긴다 — 상한이 99회다.
-
-제출 뒤에는 commit된 줄 수가 넣은 코드와 같은지도 본다. nonce 포함만 보면 nonce가 마지막 줄이라 앞이 잘려도 통과한다. SWEA(2026-08-26)와 Programmers(2026-10-04)에서 실제로 통과했다. Programmers는 처음에 기준 풀이처럼 짧은 code로만 확인했고, 2026-11-30 ego QA에서 45줄 풀이의 commit이 45줄로 같은 것을 확인했다.
-
-확장은 이 계층에서만 로드한다. 그리고 **실제 Chrome이 아니라 Chromium으로 내려간다** — 실제 Chrome은 `--load-extension`을 더 이상 받지 않는다(2026-08-25 실측). 그때 프로필은 복사본을 쓴다. 한 프로필을 Chrome과 Chromium이 번갈아 열면 상해서 사람이 다시 로그인해야 한다.
+- 실제 Chrome은 `--load-extension`을 더 이상 받지 않는다(2026-08-25 실측: service worker가 기동하지 않는다). 그래서 풀사이클은 Chromium으로 내려가 Verification Profile의 복사본을 썼다. 한 프로필을 Chrome과 Chromium이 번갈아 열면 상해서 사람이 다시 로그인해야 했기 때문이다. 지금 Verification Profile은 확장 없이 실제 Chrome으로만 연다.
+- 풀사이클은 제출 뒤 commit된 줄 수가 넣은 코드와 같은지 단언했고, SWEA(2026-08-26)와 Programmers(2026-10-04)에서 통과했다.
 
 ## Contract Check
 
@@ -277,7 +254,7 @@ E2E_GITHUB_REPOSITORY=owner/verification-repository
 E2E_GITHUB_TOKEN=...
 ```
 
-- 합성 payload가 없는 플랫폼은 이 계층을 돌지 않는다. **LeetCode가 그렇다** — source 조회가 플랫폼 세션을 요구해 합성 event로는 GitHub까지 닿지 못한다. 그 경로는 풀사이클이 실증한다.
+- 합성 payload가 없는 플랫폼은 이 계층을 돌지 않는다. **LeetCode가 그렇다** — source 조회가 플랫폼 세션을 요구해 합성 event로는 GitHub까지 닿지 못한다. 그 경로는 ego QA(D 계층)가 실증한다.
 - 환경 변수가 없으면 **spec이 스스로 건너뛴다.** fork PR에는 secret이 없어 자동으로 그렇게 되고, Sealed 계층만 남아 그대로 통과한다.
 - 대상은 전용 **Verification Repository**다. 기본값을 두지 않아 설정 실수로 실사용 Sync Repository를 쓸 경로 자체가 없다.
 - token은 그 저장소 한 곳에만 쓰기 권한을 가진 fine-grained token이다.
@@ -289,7 +266,7 @@ E2E_GITHUB_TOKEN=...
 
 auth session은 `chrome.storage.local`에 직접 심는다. `BackgroundRuntimeOptions.authManager` 주입은 프로덕션이 아닌 번들을 로드하게 되어 이 계층의 전제를 깨기 때문이다. 대가는 **storage schema가 바뀌면 하네스가 조용히 어긋난다**는 것이고, [`auth-seed.spec.ts`](../e2e/auth-seed.spec.ts)가 제품 parser로 그것을 막는다. secret 없이 돈다.
 
-이 계층이 잡지 못하는 것은 **실제 인증 경로**다. Device Flow와 token refresh는 세션을 심어 건너뛰므로 풀사이클이 실증한다.
+이 계층이 잡지 못하는 것은 **실제 인증 경로**다. 세션을 심어 Device Flow와 token refresh를 건너뛴다. ego QA는 사람이 GitHub App 연결을 한 번 마친 profile에서 확장이 자기 인증 경로로 commit한다([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)). Device Flow 승인 자체는 [수동 검증](MANUAL_VALIDATION.md)에서 사람이 한다.
 
 ## 상태
 
@@ -297,7 +274,7 @@ auth session은 `chrome.storage.local`에 직접 심는다. `BackgroundRuntimeOp
 
 드라이버 계약은 [`drivers/types.ts`](../e2e/drivers/types.ts)에 있고, 세 플랫폼의 정답·오답 fixture 여섯 개가 `e2e/fixtures/`에 있다. 각 fixture가 담은 판정과 재생할 때 주의할 점은 해당 플랫폼 문서를 따른다.
 
-**네 계층이 모두 세 플랫폼에서 통과한다**(2026-08-26, 2026-10-04 재확인. 이 기록의 D는 Playwright 풀사이클이고 ego QA의 실행 기록이 아니다. ego QA는 이 기록의 D가 아니다. 실행 기록은 위 "ego QA" 절에 있다). CI가 도는 것은 Sealed와 GitHub write 둘이고, Contract Check와 풀사이클은 로그인 세션과 headed 브라우저가 필요해 사람이 돌린다.
+**네 계층이 모두 세 플랫폼에서 통과한다**(2026-08-26, 2026-10-04 재확인. 이 기록의 D는 Playwright 풀사이클이고 ego QA의 실행 기록이 아니다. ego QA는 이 기록의 D가 아니다. 실행 기록은 위 "ego QA" 절에 있다). CI가 도는 것은 Sealed와 GitHub write 둘이다. Contract Check는 로그인 세션과 headed 브라우저가 필요해 사람이 돌리고, ego QA는 사용자가 승인한 실행만 돌린다.
 
 ## Verification Profile은 실제 Chrome으로 띄운다
 

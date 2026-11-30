@@ -101,7 +101,7 @@ export const leetcodeDriver: PlatformE2EDriver = {
   // `syntheticPayload`를 두지 않는다. code도 제목도 background가 GraphQL로
   // 조회하고 그 조회에는 플랫폼 로그인 세션과 실제 제출 기록이 필요하다.
   // 합성 payload로는 `leetcode_fetch_failed`로 끝난다(2026-08-25 실측).
-  // 이 플랫폼의 GitHub write 경로는 풀사이클이 실증한다.
+  // 이 플랫폼의 GitHub write 경로는 ego QA(D 계층)가 실증한다.
 
   liveUrl(): string {
     return BASE_PROBLEM.url;

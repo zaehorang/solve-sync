@@ -41,7 +41,7 @@ npm run package:chrome
 | commit이 Solution File·Solution README·Solution Catalog를 함께 바꾸는지 | GitHub write |
 | 플랫폼 page의 selector가 아직 유효한지 | Contract Check |
 
-**여전히 사람이 해야 하는 것.** GitHub Device Flow 승인과 App 설치, Release ZIP packaging 확인(`npm run package:chrome`), 그리고 아래 절들의 UI 확인이다. 실제 Accepted 제출은 ego QA(D 계층, [ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md))가 담당하지만 실행 승인은 사람이 한다. ego를 쓸 수 없으면 아래 3번과 [검증 공통 계약](platforms/README.md#검증-공통-계약)의 골격을 사람이 직접 수행하고, 판정은 `npm run ego:judge`의 기댓값 표로 한다. 풀사이클(`e2e/full-cycle.spec.ts`)은 다음 PR에서 지운다.
+**여전히 사람이 해야 하는 것.** GitHub Device Flow 승인과 App 설치, Release ZIP packaging 확인(`npm run package:chrome`), 그리고 아래 절들의 UI 확인이다. 실제 Accepted 제출은 ego QA(D 계층, [ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md))가 담당하지만 실행 승인은 사람이 한다. ego를 쓸 수 없으면 아래 3번과 [검증 공통 계약](platforms/README.md#검증-공통-계약)의 골격을 사람이 직접 수행하고, 판정은 `npm run ego:judge`의 기댓값 표로 한다.
 
 ## 2. Extension Load
 

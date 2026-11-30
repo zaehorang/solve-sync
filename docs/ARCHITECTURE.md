@@ -395,7 +395,6 @@ Vitest 밖의 검증은 네 계층이다. 계층 정의와 각 계층이 잡지 
 
 - **Sealed E2E**와 **GitHub write**는 매 Pull Request에서 실행한다.
 - **Contract Check**와 **ego QA**는 로그인 세션이 필요해 CI에 배선하지 않는다. ego QA는 사용자가 승인한 실행 단위에서만 실제 제출을 한다([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)).
-- ego QA는 Playwright 풀사이클(`e2e/full-cycle.spec.ts`)을 대체한다. 풀사이클은 다음 PR에서 지우며, 그때까지 코드로는 남아 있다.
 
 #### 각 계층이 태우는 구간
 

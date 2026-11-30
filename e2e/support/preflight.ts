@@ -17,8 +17,7 @@ export type PreflightMode =
   | "check"
   | "login"
   | "capture-swea"
-  | "contract"
-  | "live-submit";
+  | "contract";
 
 export type PreflightStatus = "ready" | "missing" | "failed";
 
@@ -35,7 +34,6 @@ export type PreflightFetch = (
 export interface PreflightObservations {
   readonly distManifestExists: boolean;
   readonly envFileExists: boolean;
-  readonly liveSubmitKeyPresent: boolean;
   readonly playwrightChromiumInstalled: boolean;
   readonly verificationProfileExists: boolean;
   readonly githubTokenPresent: boolean;
@@ -47,7 +45,7 @@ export interface PreflightObservations {
 }
 
 export interface PreflightItem {
-  readonly id: "dist" | "env" | "live-submit" | "chromium" | "github" | "swea" | "profile";
+  readonly id: "dist" | "env" | "chromium" | "github" | "swea" | "profile";
   readonly label: string;
   readonly status: PreflightStatus;
   readonly action: string;
@@ -60,10 +58,6 @@ function isPresent(value: string | undefined): boolean {
 export function detectPreflightMode(env: NodeJS.ProcessEnv): PreflightMode {
   if (env.E2E_CHECK === "1") {
     return "check";
-  }
-
-  if (env.E2E_LIVE_SUBMIT === "1") {
-    return "live-submit";
   }
 
   if (env.E2E_CONTRACT === "1") {
@@ -107,22 +101,18 @@ export function buildPreflightItems(
   ];
 
   if (mode === "check") {
-    items.push(envItem(observations), chromiumItem(observations), liveSubmitItem(observations));
+    items.push(envItem(observations), chromiumItem(observations));
   }
 
-  if (mode === "default" || mode === "check" || mode === "live-submit") {
+  if (mode === "default" || mode === "check") {
     items.push(githubItem(observations));
   }
 
-  if (mode === "capture-swea" ||
-    mode === "contract" ||
-    mode === "check" ||
-    mode === "live-submit"
-  ) {
+  if (mode === "capture-swea" || mode === "contract" || mode === "check") {
     items.push(sweaItem(observations));
   }
 
-  if (mode === "login" || mode === "contract" || mode === "check" || mode === "live-submit") {
+  if (mode === "login" || mode === "contract" || mode === "check") {
     items.push(profileItem(observations));
   }
 
@@ -146,25 +136,6 @@ function envItem(observations: PreflightObservations): PreflightItem {
       };
 }
 
-/** 값은 보지 않고 키가 있는지만 본다. `npm run e2e`는 풀사이클 spec도 돌려서
- * 이 키가 셸이나 `.env`에 남아 있으면 확인 없이 실제 제출이 일어난다. */
-function liveSubmitItem(observations: PreflightObservations): PreflightItem {
-  return observations.liveSubmitKeyPresent
-    ? {
-        id: "live-submit",
-        label: "E2E_LIVE_SUBMIT",
-        status: "failed",
-        action:
-          "셸 환경이나 .env에 E2E_LIVE_SUBMIT이 남아 있다. 기본 e2e가 확인 없이 실제 제출할 수 있으니 지우고 실행해라."
-      }
-    : {
-        id: "live-submit",
-        label: "E2E_LIVE_SUBMIT",
-        status: "ready",
-        action: "설정돼 있지 않다. 기본 e2e가 실제 제출을 하지 않는다."
-      };
-}
-
 function chromiumItem(observations: PreflightObservations): PreflightItem {
   return observations.playwrightChromiumInstalled
     ? {
@@ -177,7 +148,7 @@ function chromiumItem(observations: PreflightObservations): PreflightItem {
         id: "chromium",
         label: "Playwright Chromium",
         status: "missing",
-        action: "npx playwright install chromium 후 다시 실행해라. 기본 E2E와 풀사이클이 이것으로 확장을 로드한다."
+        action: "npx playwright install chromium 후 다시 실행해라. 기본 E2E가 이것으로 확장을 로드한다."
       };
 }
 
@@ -265,8 +236,7 @@ export function formatPreflight(mode: PreflightMode, items: readonly PreflightIt
     check: "환경 점검",
     login: "로그인",
     "capture-swea": "SWEA 캡처",
-    contract: "Contract Check",
-    "live-submit": "풀사이클"
+    contract: "Contract Check"
   };
 
   return [
@@ -311,7 +281,6 @@ export async function collectPreflightObservations(
   return {
     distManifestExists: existsSync(resolve(repoRoot, "dist/manifest.json")),
     envFileExists: existsSync(resolve(repoRoot, ".env")),
-    liveSubmitKeyPresent: env.E2E_LIVE_SUBMIT !== undefined,
     playwrightChromiumInstalled: existsSync(chromium.executablePath()),
     verificationProfileExists: existsSync(resolve(repoRoot, ".verification-profile")),
     githubTokenPresent,

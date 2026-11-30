@@ -170,7 +170,7 @@ SWEA를 추가할 때 사용자 대상 문서가 통째로 빠졌다. 목록이 
 
 B는 **LeetCode를 돌지 않는다.** 그 플랫폼은 code도 제목도 background가 GraphQL로 조회하고 그 조회에 플랫폼 로그인 세션과 실제 제출 기록이 필요해, 합성 event로는 GitHub까지 닿지 못한다. 그 경로는 D가 실증한다.
 
-C는 **headed로만 된다.** headless는 LeetCode의 Cloudflare가 막는다(`Just a moment...`). D는 ego 브라우저의 전용 profile에서 돈다. 설치된 확장과 로그인 세션이 그 profile에 있어 실제 Chrome이 `--load-extension`을 받지 않아 Chromium으로 내려가던 문제(2026-08-26 실측)를 겪지 않는다([ADR 0048](../adr/0048-ego-qa-for-live-submission-verification.md)). 이전 D인 Playwright 풀사이클(`e2e/full-cycle.spec.ts`)은 다음 PR에서 지우며, 그때까지 남아 있다.
+C는 **headed로만 된다.** headless는 LeetCode의 Cloudflare가 막는다(`Just a moment...`). D는 ego 브라우저의 전용 profile에서 돈다. 설치된 확장과 로그인 세션이 그 profile에 있어 실제 Chrome이 `--load-extension`을 받지 않아 Chromium으로 내려가던 문제(2026-08-26 실측)를 겪지 않는다([ADR 0048](../adr/0048-ego-qa-for-live-submission-verification.md)). 이전 D인 Playwright 풀사이클은 [#125](https://github.com/zaehorang/solve-sync/issues/125)에서 지웠다.
 
 A와 B는 자격증명 유무로 갈린다. A는 secret이 없어 fork PR에서도 돌고, B는 Verification Repository 쓰기 권한만 가진 token을 쓴다. C는 Verification Profile, D는 ego profile의 로그인 세션이 필요해 둘 다 CI에 배선하지 않는다.
 
