@@ -122,7 +122,7 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 ## ego QA
 
-**실제 계정으로 실제 채점 제출을 한다.** D 계층이다. Playwright 풀사이클을 대체하며([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)), 브라우저 조작은 QA 에이전트가, 사전 확인과 사후 판정은 스크립트가 한다. 절차는 `/ego-qa` skill([`.claude/skills/ego-qa/SKILL.md`](../.claude/skills/ego-qa/SKILL.md))이 정한다. **사용자가 플랫폼 하나 단위로 승인한 실행만 제출한다.**
+**실제 계정으로 실제 채점 제출을 한다.** D 계층이다. Playwright 풀사이클을 대체하며([ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md)), 사전 확인·제출 허가·사후 판정은 CLI가, page 조작은 [`pageOps.ts`](../e2e/ego/pageOps.ts)의 함수가 하고, QA 에이전트는 ego 스크립트에서 그 함수와 CLI를 순서대로 부른다. 절차는 `/ego-qa` skill([`.claude/skills/ego-qa/SKILL.md`](../.claude/skills/ego-qa/SKILL.md))이 정한다. **사용자가 플랫폼 하나 단위로 승인한 실행만 제출한다.**
 
 **첫 실제 제출 실행(2026-11-30, ego lite 0.6.4.22).** Programmers·SWEA는 7단계 모두 통과했다. LeetCode는 `accepted-cpp`에서 `github_conflict_failed`(ref update non-fast-forward)로 멈춰 `accepted-moved`를 실행하지 못했다. 이 실패를 막으려고 PR #132가 GitHub 요청을 `no-store`로 바꿨지만, 원인이 HTTP cache라는 것은 가설이고 실제 응답 헤더는 측정하지 않았다([ARCHITECTURE](ARCHITECTURE.md), `GitHubClient` 요청의 cache 규칙). 수정이 실제로 막는지는 A2.5 재실행으로 확인할 예정이다. Programmers·SWEA는 앞 Accepted가 synced된 뒤 65초 이상 간격을 두고 돌렸고 간격 없는 비교군은 없다.
 
@@ -131,10 +131,24 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 | `npm run -s ego:build` | **항상 build한 뒤** `~/.solve-sync-ego/dist`로 mirror → `BUILD_ID` 기록. 대상은 이 경로 하나뿐이고 symlink는 거부한다. 이전 빌드를 재사용하는 옵션은 없다 |
 | `npm run -s ego:preflight -- --platform <p> --loaded-build-id "<확장이 읽은 값>"` | Verification Repository(표식 파일 포함)와 로드된 빌드 확인 → run branch·nonce·상태 파일 생성. 실패하면 "제출하지 않는다" |
 | `npm run -s ego:preflight -- --confirm --run <id> --repository <o/n> --branch <b> --github-connected <bool> --app-access <bool> --auto-sync <bool> [--require-auto-sync]` | 확장이 되읽어 준 실제 설정이 **지금 저장소의 표식**과 이번 run branch에 맞는지, 확장 자신의 token으로 저장소에 접근되는지(`--app-access`) 확인. 제출 직전에는 `--require-auto-sync` |
-| `npm run -s ego:judge -- --run <id> --stage <단계> --problem <id> --lines <n> --code-hash <h>` | run branch의 실제 상태를 단계별 기댓값과 대조 |
+| `npm run -s ego:ticket -- --run <id> --stage <단계> --code-file <.local/ego-qa/<id>-code/ 아래 파일> --repository … --auto-sync <bool>` | 채점 제출 직전마다. 안에서 `--confirm --require-auto-sync`를 하고, 앞 단계가 모두 judge를 통과했고 제출이 상한 미만이며 code에 nonce가 있을 때만 제출 허가 하나를 상태 파일에 적는다 |
+| `npm run -s ego:judge -- --run <id> --stage <단계> --problem <id> --lines <n> --code-hash <h>` | run branch의 실제 상태를 단계별 기댓값과 대조. 결과를 상태 파일에 남기고, 실패가 남으면 더 허가가 나오지 않는다 |
 | `npm run -s ego:judge -- --run <id> --cleanup` | run branch 삭제. 상태 파일의 저장소가 지금 설정과 다르면 멈춘다 |
 
 출력은 stdout의 JSON 한 줄(기계용)과 stderr의 요약(사람용)이다. code·문제 본문·token은 출력하지 않고 줄 수와 길이만 남긴다. 실행 상태는 `.local/ego-qa/<runId>.json`(추적하지 않는다)에 적힌다. 소스는 [`e2e/ego/`](../e2e/ego/)이고 Node가 `.ts`를 바로 돌린다([`register.mjs`](../e2e/ego/register.mjs)).
+
+### 제출 스크립트
+
+page 조작(문제 page 열기, 언어 선택, code 넣기와 되읽기, Run, 채점 제출, 결과 대기, 문제 이동)은 [`pageOps.ts`](../e2e/ego/pageOps.ts)가 2026-11-30 첫 실행의 조작 기록으로 굳힌 함수다. ego-browser의 `nodejs` 스크립트는 별도 Node 런타임이라 환경 변수가 없고 working directory가 다르므로, worktree의 절대 경로로 `register.mjs`를 먼저 import한 뒤 `pageOps.ts`를 import한다(ego lite 0.6.4.22, Node 26에서 확인). 판단은 브라우저 없이 테스트하는 순수 모듈에 있다: 결과 문구·예제 대조·언어 값은 [`submitLogic.ts`](../e2e/ego/submitLogic.ts), 단계·문제·상한은 [`stages.ts`](../e2e/ego/stages.ts), 제출 허가는 [`submitGate.ts`](../e2e/ego/submitGate.ts).
+
+채점 제출 버튼은 `submitForGrading` 하나만 누르고, 이 함수는 `ego:ticket`이 낸 허가를 소비해야 누른다. 허가와 소비가 보는 것:
+
+| 어디서 | 막는 것 |
+|---|---|
+| 발급(`ego:ticket`) | 방금 `--confirm --require-auto-sync`가 통과하지 않음, 앞 단계 중 judge를 통과하지 않은 것, 실패한 judge가 하나라도 있음, 이 단계를 이미 제출함, 제출이 상한(6)에 닿음, code에 nonce가 없음, `accepted-repeat` code가 첫 Accepted와 다름, `wrong` code가 첫 Accepted와 같음 |
+| 소비(`submitForGrading`, 누르기 직전) | 허가 id가 다르거나 만료(5분), 다른 문제의 page, 언어가 다름, editor code의 hash가 허가와 다름, Programmers `textarea#code`(확장이 읽는 값)가 허가와 다름, SWEA dry-run이 단계 기준에 맞지 않음, LeetCode rate limit 문구가 떠 있음 |
+
+소비 기록은 누르기 **전에** 상태 파일에 쓴다. 누른 뒤 스크립트가 죽어도 그 제출은 센다. 판정이 실패한 뒤 다시 judge해 통과해도 실패 기록은 지워지지 않는다 — 판정이 실패하면 멈추는 것이 규칙이기 때문이다.
 
 ### 단계별 기댓값
 

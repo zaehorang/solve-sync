@@ -7,7 +7,36 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { CodingPlatform } from "../../src/shared/types";
+import type { CodingPlatform, SupportedLanguage } from "../../src/shared/types";
+import type { ProblemRole, Stage } from "./stages";
+
+/** 채점 제출 한 번의 허가. `ego:ticket`이 확장 설정을 확인한 직후 발급하고, 제출 함수가 누르기
+ * 직전에 소비한다. code 원문은 담지 않고 hash와 줄 수만 담는다. */
+export interface SubmitTicket {
+  readonly id: string;
+  readonly stage: Stage;
+  readonly codeHash: string;
+  readonly lines: number;
+  readonly language: SupportedLanguage;
+  readonly problem: ProblemRole;
+  readonly issuedAt: string;
+  readonly expiresAt: string;
+}
+
+/** 실제로 누른 채점 제출. 버튼을 누르기 **전에** 적는다 — 누른 뒤 죽어도 센다. */
+export interface SubmissionRecord {
+  readonly stage: Stage;
+  readonly ticketId: string;
+  readonly codeHash: string;
+  readonly lines: number;
+  readonly submittedAt: string;
+}
+
+export interface JudgedRecord {
+  readonly stage: Stage;
+  readonly ok: boolean;
+  readonly at: string;
+}
 
 export interface RunState {
   readonly runId: string;
@@ -21,6 +50,13 @@ export interface RunState {
   readonly buildId: string;
   /** `--confirm`이 통과한 시각. 확장 설정을 되읽어 대상이 맞는 것을 본 뒤다. */
   readonly confirmedAt?: string;
+  /** 마지막 `--confirm`이 Auto Sync가 켜진 것을 확인했는가. 제출 허가는 이것이 `true`일 때만 나온다. */
+  readonly confirmedAutoSync?: boolean;
+  /** 발급했지만 아직 쓰지 않은 제출 허가. 하나뿐이다. */
+  readonly ticket?: SubmitTicket;
+  readonly submissions?: readonly SubmissionRecord[];
+  /** `ego:judge`가 단계마다 남긴 결과. 실패가 하나라도 있으면 더 제출하지 않는다. */
+  readonly judged?: readonly JudgedRecord[];
   readonly cleanedAt?: string;
 }
 

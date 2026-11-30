@@ -164,6 +164,22 @@ describe("judgeStage", () => {
     }
   }
 
+  it("제출 허가로 누른 단계면 넘긴 hash가 그때의 hash와 같아야 한다", async () => {
+    const { deps } = simulate("programmers", stageSteps["accepted-primary"]);
+    const submitted = (codeHashValue: string): RunState => ({
+      ...stateFor("programmers"),
+      submissions: [{ stage: "accepted-primary", ticketId: "t1", codeHash: codeHashValue, lines: LINES, submittedAt: "2026-11-30T12:00:00.000Z" }]
+    });
+    const name = "제출 허가로 누른 code의 hash";
+
+    expect((await judgeStage(deps, submitted(HASH), inputFor("accepted-primary"))).find((check) => check.name === name)?.pass).toBe(true);
+    expect((await judgeStage(deps, submitted("000000000000"), inputFor("accepted-primary"))).find((check) => check.name === name)).toMatchObject({
+      pass: false,
+      expected: "000000000000",
+      actual: HASH
+    });
+  });
+
   it("Run이 commit을 만들었으면 실패한다", async () => {
     const { deps } = simulate("swea", [STEPS.primary!, STEPS.repeat!]);
     const checks = await judgeStage(deps, stateFor("swea"), { stage: "run" });

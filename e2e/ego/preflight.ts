@@ -329,12 +329,12 @@ export async function confirmSettings(
     return { ok: false, reason: "Auto Sync가 꺼져 있다. 제출 직전에는 켜져 있어야 한다." };
   }
 
-  writeRunState(deps.stateDir, { ...state, confirmedAt: deps.now().toISOString() });
+  writeRunState(deps.stateDir, { ...state, confirmedAt: deps.now().toISOString(), confirmedAutoSync: input.autoSync });
 
   return { ok: true, autoSync: input.autoSync };
 }
 
-function defaultDeps(repoRoot: string, env: NodeJS.ProcessEnv): PreflightDeps {
+export function defaultDeps(repoRoot: string, env: NodeJS.ProcessEnv): PreflightDeps {
   return {
     env,
     now: () => new Date(),

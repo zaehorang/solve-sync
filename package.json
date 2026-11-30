@@ -27,6 +27,7 @@
     "ego:build": "node --import ./e2e/ego/register.mjs e2e/ego/buildCopy.ts",
     "ego:preflight": "node --import ./e2e/ego/register.mjs e2e/ego/preflight.ts",
     "ego:judge": "node --import ./e2e/ego/register.mjs e2e/ego/judge.ts",
+    "ego:ticket": "node --import ./e2e/ego/register.mjs e2e/ego/ticket.ts",
     "store:screenshots": "E2E_STORE_SCREENSHOTS=1 playwright test e2e/capture/storeScreenshots.spec.ts"
   },
   "devDependencies": {
