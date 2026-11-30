@@ -84,7 +84,7 @@
 - 2026-11-30 ego 실제 제출 QA(LeetCode, run `leetcode-202611300149-133d`)에서 Java commit 약 45초 뒤의 C++ Accepted가 ref update에서 `Update is not a fast forward`(422)로 `github_conflict_failed`가 됐다.
 - 같은 날 `github:branches:list`가 약 60초 동안 지운 branch를 보여 줬다.
 - `no-store`를 건 뒤 같은 날 A2.5 재실행(run `leetcode-202611300512-1d71`)에서 Accepted 5회가 모두 `synced`였고 non-fast-forward는 재발하지 않았다. 그중 3회는 앞 Accepted의 synced를 관찰한 뒤 21~24초 만에(제출 시각끼리 약 32~34초) 이어서 냈다.
-- 코드와 stub 재현: HTTP cache(max-age=60)를 흉내 낸 [fetch stub](../../src/background/client/github.test.ts#L349)에서 head가 바뀐 뒤 commit하면 고치기 전 같은 오류가 났다. 이 stub은 head를 바꾸는 쪽이 누구든 같은 422를 만들고, `no-store`는 그 뒤 재시도가 최신 head를 읽게 할 뿐이다. 그래서 이 테스트는 "cache가 원인이다"가 아니라 "cache가 있으면 재시도도 실패한다"를 보인다.
+- 코드와 stub 재현: HTTP cache(max-age=60)를 흉내 낸 [fetch stub](../../src/background/client/github.test.ts#L357)에서 head가 바뀐 뒤 commit하면 고치기 전 같은 오류가 났다. 이 stub은 head를 바꾸는 쪽이 누구든 같은 422를 만들고, `no-store`는 그 뒤 재시도가 최신 head를 읽게 할 뿐이다. 그래서 이 테스트는 "cache가 원인이다"가 아니라 "cache가 있으면 재시도도 실패한다"를 보인다.
 
 사실로 확인하지 못한 것:
 
@@ -97,12 +97,12 @@
 
 ### 찾기 위한 증상 표현
 
-- 같은 Sync Branch에 짧은 간격(대략 1분 안)으로 연속 Accepted를 sync했는데 `github_conflict_failed`(`Update is not a fast forward`)로 끝났다. 이 오류만으로는 원인을 가르지 못한다. 다른 writer가 head를 움직여도 첫 PATCH가 같은 422로 거절되고, 그 뒤 재시도가 성공하는지가 `no-store` 여부에 달린다.
+- 같은 Sync Branch에 짧은 간격(대략 1분 안)으로 연속 Accepted를 sync했는데 `github_conflict_failed`(`Update is not a fast forward`)로 끝났다. 이 오류만으로는 원인을 가르지 못한다. 다른 writer가 head를 움직여도 첫 PATCH가 같은 422로 거절된다. 그 뒤 재시도의 base 읽기가 낡은 ref를 받는지는 `no-store` 여부에 달리지만, 재시도가 성공하는지는 그 이후 ref가 또 움직였는지에도 달린다.
 - Options에서 branch를 지웠는데 목록에 계속 보인다.
 
 ### 재현 시 수집할 근거
 
-- **판정 기준**: 실패한 ref update(PATCH)의 base를 만든 **ref GET**이 (a) 어디서 응답했는가(DevTools의 `(disk cache)` 여부, `Age`·`Cache-Control`·`ETag` 헤더), (b) 어떤 SHA를 돌려줬는가, (c) 그 GET 시각에 GitHub의 실제 branch HEAD가 무엇이었는가(그 시각 전후의 push·commit 시각으로 복원한다)를 대조한다. GET이 cache에서 나왔고 돌려준 SHA가 당시 실제 HEAD와 다르면 cache 가설이 선다. GET이 네트워크에서 응답했는데 SHA가 실제 HEAD와 같았다면 그 뒤 다른 writer가 움직인 것이고 cache는 원인이 아니다. GET이 네트워크 응답인데 SHA가 실제 HEAD보다 낡았다면 GitHub 쪽 전파 지연이다.
+- **판정 기준**: 실패한 ref update(PATCH)의 base를 만든 **ref GET**이 (a) 어디서 응답했는가(DevTools의 `(disk cache)` 여부, `Age`·`Cache-Control`·`ETag` 헤더), (b) 어떤 SHA를 돌려줬는가, (c) 그 GET 시점과 PATCH 시점에 GitHub의 실제 branch HEAD가 각각 무엇이었는가(commit 시각이 아니라 ref 변경 기록으로 확인한다)를 대조한다. 반환 SHA를 두 시점의 HEAD 모두와 비교한다. GET이 cache에서 나왔고 돌려준 SHA가 당시 실제 HEAD와 다르면 cache 가설이 선다. GET이 네트워크에서 응답했는데 SHA가 실제 HEAD와 같았다면 그 뒤 다른 writer가 움직인 것이고 cache는 원인이 아니다. GET이 네트워크 응답인데 SHA가 GET 시점의 실제 HEAD보다 낡았다면 GitHub 쪽 지연 가능성이 생기지만, 낡은 SHA만으로 전파 지연을 확정하지는 못한다. 요청 시각과 ref 변경 기록의 시각 오차, 다른 경로의 cache 같은 설명을 따로 배제해야 한다.
 - 위 대조에 쓴 SHA들, 그 사이 다른 writer의 commit 유무, 각 요청의 시각. **token은 가린다.**
 - `no-store`를 뺀 빌드로 연속 제출을 반복해 422가 나는지 보는 비교는 보조 근거일 뿐이다. 422가 났다는 것만으로 cache를 확정하지 못하고, `no-store` 빌드에서 422가 나왔다는 것만으로 cache를 반증하지도 못한다(다른 writer의 첫 PATCH 거절은 `no-store`와 무관하게 난다). 이 비교는 실제 채점 제출이 필요하므로 ego QA 승인 절차를 거친다([E2E](../E2E.md)).
 
