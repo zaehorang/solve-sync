@@ -1,4 +1,5 @@
 // AGENTS.md "강제 규칙" 표의 저장소 구조 규칙을 검사한다. `npm test`가 돌린다.
+// 파일 트리는 SCANNED_DIRS만 돌고, 루트 파일은 package.json과 .github/workflows/ci.yml만 읽는다.
 //
 // 글로 적은 규칙은 에이전트가 그 줄을 읽어야만 지켜진다. 여기 있는 규칙은 완성된
 // 파일 트리만 보고 판정할 수 있으므로 기계가 대신 본다. 실패 메시지에는 무엇을
@@ -175,11 +176,41 @@ function adrIndexMismatches({ files, fileSet, read }) {
   return problems;
 }
 
+// --- package.json engines.node 하한과 ci.yml의 node-version이 같다 ----------------
+
+// CI가 하한보다 높은 Node로만 돌면 하한에서 깨지는 코드가 그대로 통과한다. 두 파일은
+// 검사 경로 밖의 루트 파일이라 있을 때만 읽는다. package.json이 없으면 검사하지 않는다.
+function nodeVersionMismatches({ readRoot }) {
+  const packageText = readRoot("package.json");
+  if (packageText === null) return [];
+  const ciPath = ".github/workflows/ci.yml";
+  const engines = JSON.parse(packageText).engines?.node;
+  const lower = typeof engines === "string" ? engines.trim().match(/^>=\s*v?(\d+(?:\.\d+){0,2})$/)?.[1] : undefined;
+  if (!lower) return [`package.json engines.node가 "${engines ?? ""}"다. ">=<하한>" 하나로 적는다. ${ciPath}의 node-version이 그 하한과 같아야 한다.`];
+
+  const ci = readRoot(ciPath);
+  if (ci === null) return [`${ciPath}가 없다. CI가 package.json engines.node 하한(${lower})으로 돌아야 한다.`];
+  const versions = ci
+    .split("\n")
+    .map((line, index) => ({ line: index + 1, value: line.match(/^\s*node-version:\s*(.+?)\s*(?:#.*)?$/)?.[1] }))
+    .filter(({ value }) => value !== undefined)
+    .map(({ line, value }) => ({ line, value: value.replace(/^(["'])(.*)\1$/, "$2") }));
+  if (versions.length === 0) return [`${ciPath}에 node-version이 없다. setup-node에 node-version: ${lower}를 적는다.`];
+  return versions
+    .filter(({ value }) => value !== lower)
+    .map(
+      ({ line, value }) =>
+        `${ciPath}:${line}의 node-version은 ${value}인데 package.json engines.node 하한은 ${lower}다. ` +
+        "하한을 바꿀 때는 engines와 ci.yml의 모든 node-version을 같은 commit에서 함께 바꾼다."
+    );
+}
+
 const CHECKS = [
   ["코드 폴더 안의 markdown", markdownInCodeFolders],
   ["sibling test", logicWithoutSiblingTest],
   ["module 문서", codeFoldersWithoutModuleDoc],
-  ["ADR 목록", adrIndexMismatches]
+  ["ADR 목록", adrIndexMismatches],
+  ["Node 하한", nodeVersionMismatches]
 ];
 
 export function findViolations(root) {
@@ -189,7 +220,16 @@ export function findViolations(root) {
     files,
     fileSet: new Set(files.filter((file) => !broken.has(file))),
     // CRLF로 저장한 파일도 같은 결과가 나오게 줄 끝을 LF로 바꿔 읽는다.
-    read: (file) => readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n")
+    read: (file) => readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n"),
+    // 검사 경로 밖의 루트 파일(package.json, ci.yml). 없거나 symlink면 null이다.
+    readRoot: (file) => {
+      try {
+        if (!lstatSync(join(root, file)).isFile()) return null;
+      } catch {
+        return null;
+      }
+      return readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n");
+    }
   };
   return CHECKS.flatMap(([name, check]) => check(context).map((message) => `[${name}] ${message}`));
 }

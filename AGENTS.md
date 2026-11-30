@@ -43,7 +43,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 
 ## 강제 규칙
 
-아래 규칙은 장치가 검사한다. 장치의 에러 메시지를 따른다. 장치(`scripts/verify_repo_rules.mjs`)는 `src/`, `e2e/`, `scripts/`, `docs/`만 읽고 symlink는 따라가지 않는다. 최상위 검사 경로가 symlink여도, symlink로 건 폴더 안도 검사하지 않는다. 대상이 없는(끊어진) symlink는 sibling test·module 문서 같은 필수 파일로 치지 않지만, markdown 검사에서는 이름으로 잡는다. 규칙마다 실패해야 하는 입력은 `scripts/verify_repo_rules.test.mjs`에 있다.
+아래 규칙은 장치가 검사한다. 장치의 에러 메시지를 따른다. 장치(`scripts/verify_repo_rules.mjs`)는 `src/`, `e2e/`, `scripts/`, `docs/` 트리와 루트의 `package.json`·`.github/workflows/ci.yml`만 읽고 symlink는 따라가지 않는다. 최상위 검사 경로가 symlink여도, symlink로 건 폴더 안도 검사하지 않는다. 대상이 없는(끊어진) symlink는 sibling test·module 문서 같은 필수 파일로 치지 않지만, markdown 검사에서는 이름으로 잡는다. 규칙마다 실패해야 하는 입력은 `scripts/verify_repo_rules.test.mjs`에 있다. build 결과물을 보는 규칙은 `scripts/verify_extension_build.mjs`가 `npm run build` 마지막 단계에서 검사하고, 실패 입력은 `scripts/verify_extension_build.test.mjs`에 있다.
 
 | 규칙 | 장치 | 증명 |
 |---|---|---|
@@ -51,6 +51,8 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 | `src/shared`·`src/background`의 로직 파일에 테스트 없이 두지 않는다. 대신 같은 디렉터리에 `<모듈>.test.ts`를 둔다 | `scripts/verify_repo_rules.mjs` · `npm test` | `9ef8d90`(#28) tree의 `languageRegistry.ts`·`githubAppConfig.ts`에서 실패(#30이 메웠다). 테스트: sibling 없는 로직 파일 |
 | 코드 폴더(`src/` 바로 아래 폴더, `e2e`)를 module 문서 없이 두지 않는다. 대신 `docs/modules/<폴더>.md`와 `docs/modules/README.md` 표의 행을 같은 PR에서 더한다 | `scripts/verify_repo_rules.mjs` · `npm test` | 재현: #71(`c365716`)이 `e2e/`를 module 문서 없이 더한 상태(HEAD에서 `e2e.md`와 표 행 제거)에서 실패. 테스트: 표 칸 공백 차이 |
 | ADR 번호를 재사용하거나 `docs/adr/README.md`의 목록·다음 번호를 빼먹지 않는다. 대신 새 ADR과 같은 commit에서 목록 행(같은 번호의 파일을 한 번만 링크)과 "다음에 쓸 번호"를 갱신하고, 폐기한 번호는 "번호 구멍"에 적는다 | `scripts/verify_repo_rules.mjs` · `npm test`. 재사용은 현재 트리만 본다: 같은 번호의 파일 둘, 지금 "번호 구멍"에 적힌 번호의 파일. 구멍 목록에서 번호를 지우고 다시 쓰거나, 파일과 행을 함께 지운 번호를 다시 쓰면 잡지 못한다 | `9ef8d90`(#28) tree(목록이 없어 #30이 메웠다)에서 실패. 재현: HEAD에 `0048`을 목록 없이, 구멍 번호 `0031`을 재사용해 더하면 4건으로 실패. 테스트: 다른 번호의 파일을 가리키는 행, 중복 행, CRLF README, 구멍 번호 재사용 |
+| content script에서 GitHub API를 직접 호출하지 않는다. 대신 GitHub 호출은 background service worker의 client에 두고 content는 background 메시지로 요청한다([ADR 0011](docs/adr/0011-external-api-clients-in-background.md)) | `scripts/verify_extension_build.mjs` · `npm run build`. manifest `content_scripts`가 가리키는 bundle 전부(SWEA MAIN world bridge 포함)에서 `api.github.com` 문자열을 찾는다. background bundle은 보지 않는다. host 문자열 없이 부르는 우회(조립한 URL 등)는 잡지 못한다 | 재현: `src/content/index.ts`·`src/content/sweaEditorBridge.ts` 끝에 각각 `"https://api.github.com/repos"` 문자열을 넣고 build하면 해당 bundle 이름으로 실패. 테스트: bridge bundle, 대소문자, background bundle·`github.com` 링크는 통과 |
+| Node 하한을 `package.json` `engines.node`와 `ci.yml` `node-version` 중 한 곳만 바꾸지 않는다. 대신 `engines.node`를 `>=<하한>` 하나로 적고 `ci.yml`의 모든 `node-version`을 같은 commit에서 그 값으로 맞춘다 | `scripts/verify_repo_rules.mjs` · `npm test` | `81c98d3`(#30) tree(`engines` 없이 `node-version: 24`)에서 실패. 재현: HEAD에서 `ci.yml` 89행만 22로, `engines`만 `>=26`으로 바꾸면 각각 1건·2건으로 실패. 테스트: 따옴표·주석, 한 줄만 다름, `>=` 아닌 range, ci.yml·node-version 없음 |
 
 ## 판단 규칙
 
@@ -78,7 +80,6 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 |---|---|---|
 | GitHub access/refresh token, Device Flow device code, legacy PAT, LeetCode/Programmers cookie, session token, 실제 사용자 secret을 source, fixture, docs 예시에 넣지 않는다. CI secret gate가 일부 패턴을 막지만 전부는 아니다. | CI secret gate(`scripts/secret_gate/`)는 정해 둔 패턴만 본다. 모든 secret 형태를 패턴으로 정할 수 없다 | — |
 | LeetCode/Programmers 문제 설명 전문을 저장하지 않는다(`PRIVACY.md`, `docs/PRD.md`). | 전문인지 짧은 인용인지는 판단이 필요하다 | — |
-| content script에서 GitHub API를 직접 호출하지 않는다. 외부 write는 background service worker를 통한다([ADR 0011](docs/adr/0011-external-api-clients-in-background.md)). | 아직 장치가 없다. content bundle에 `api.github.com`이 들어가는지 검사할 수 있지만 위반 기록이 없어 보류했다 | — |
 | 대상 GitHub repository나 branch를 코드 기본값으로 고정하지 않고, branch를 자동 생성하지 않는다. 사용자의 명시적 create action이 있을 때만 생성한다([ADR 0020](docs/adr/0020-user-selected-sync-repository-and-branch.md)). | 명시적인 사용자 action에서 온 생성인지는 호출 맥락을 봐야 한다 | — |
 | processed Sync Deduplication Key는 GitHub commit 성공 후에만 기록한다. 예외는 Sync Branch의 Solution Catalog가 그 Accepted를 이미 담고 있어 commit을 건너뛴 경우뿐이다([ADR 0016](docs/adr/0016-processed-after-commit-success-only.md), [ADR 0042](docs/adr/0042-skip-commit-for-accepted-already-in-solution-catalog.md)). | 기록 시점은 실행 순서에 관한 규칙이라 정적 검사로 판정하지 못한다 | — |
 | 같은 Sync Deduplication Key는 storage 기반 lock으로 중복 처리를 막는다. Chrome MV3 service worker의 장기 in-memory state를 source of truth로 쓰지 않는다(`docs/ARCHITECTURE.md`). | 무엇을 source of truth로 쓰는지는 설계 판단이다 | — |
@@ -99,7 +100,7 @@ solve-sync는 LeetCode, Programmers와 SWEA에서 Accepted 된 풀이를 사용�
 | repo 상태가 더러우면 사용자가 만든 변경을 되돌리지 말고, 현재 작업과 충돌하는 경우에만 물어본다. | 누가 만든 변경인지와 충돌 여부는 작업 맥락에 있다 | — |
 
 ## Commands
-저장소 루트에서 실행한다. CI가 같은 명령을 돌린다. Node 하한은 `package.json`의 `engines`가 정하고 `ci.yml`의 `node-version`이 그 하한으로 고정되어 있으므로, 하한을 올릴 때는 두 곳을 함께 바꾼다.
+저장소 루트에서 실행한다. CI가 같은 명령을 돌린다. Node 하한은 `package.json`의 `engines`가 정하고 `ci.yml`의 `node-version`은 그 하한과 같아야 한다. 어긋나면 `npm test`(강제 규칙 표의 Node 하한 행)가 실패한다.
 
 ```bash
 npm run typecheck
