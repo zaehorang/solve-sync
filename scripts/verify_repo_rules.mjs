@@ -1,5 +1,6 @@
 // AGENTS.md "강제 규칙" 표의 저장소 구조 규칙을 검사한다. `npm test`가 돌린다.
 // 파일 트리는 SCANNED_DIRS만 돌고, 루트 파일은 package.json과 .github/workflows/ci.yml만 읽는다.
+// 루트 파일은 경로 요소 중 symlink가 하나라도 있으면 없는 것으로 본다.
 //
 // 글로 적은 규칙은 에이전트가 그 줄을 읽어야만 지켜진다. 여기 있는 규칙은 완성된
 // 파일 트리만 보고 판정할 수 있으므로 기계가 대신 본다. 실패 메시지에는 무엇을
@@ -176,10 +177,98 @@ function adrIndexMismatches({ files, fileSet, read }) {
   return problems;
 }
 
-// --- package.json engines.node 하한과 ci.yml의 node-version이 같다 ----------------
+// --- package.json engines.node 하한과 ci.yml의 setup-node node-version이 같다 -------
 
 // CI가 하한보다 높은 Node로만 돌면 하한에서 깨지는 코드가 그대로 통과한다. 두 파일은
 // 검사 경로 밖의 루트 파일이라 있을 때만 읽는다. package.json이 없으면 검사하지 않는다.
+//
+// YAML 파서가 의존성에 없어서 workflow를 최소한으로 읽는다: block style의
+// `jobs.<id>.steps[]`만 따라가고, 키는 따옴표가 있어도 없어도 된다. flow style
+// (`with: { node-version: 24 }`), anchor·alias, 여러 줄 scalar 안의 키는 해석하지 않는다.
+// flow style `with`는 실패로 알린다. matrix 표현식(`${{ matrix.node }}`)은 값을 해석하지
+// 않으므로 하한과 다르다고 본다. 다른 workflow 파일은 읽지 않는다.
+
+const YAML_KEY = /^(?:"([^"]*)"|'([^']*)'|([^\s"'#-][^:#]*?|-[^\s:#][^:#]*?))\s*:(?:\s+(.*))?$/;
+
+function yamlScalar(raw = "") {
+  const value = raw.trim();
+  const quoted = value.match(/^(["'])(.*?)\1\s*(?:#.*)?$/);
+  if (quoted) return quoted[2];
+  return value.replace(/(^|\s+)#.*$/, "").trim();
+}
+
+function yamlEntry(text) {
+  const match = text.match(YAML_KEY);
+  return match ? { key: match[1] ?? match[2] ?? match[3], value: yamlScalar(match[4]) } : null;
+}
+
+// 빈 줄·주석 줄을 빼고, `- key: v` 항목은 `key: v`를 그 내용 열의 줄로 다시 쓴다.
+function yamlLines(text) {
+  const lines = [];
+  text.split("\n").forEach((raw, index) => {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("#")) return;
+    let indent = raw.length - raw.trimStart().length;
+    let body = trimmed;
+    let item = false;
+    while (body === "-" || body.startsWith("- ")) {
+      const rest = body.slice(1);
+      indent += 1 + rest.length - rest.trimStart().length;
+      body = rest.trimStart();
+      item = true;
+      if (!body) break;
+    }
+    lines.push({ line: index + 1, indent, item, entry: body ? yamlEntry(body) : null });
+  });
+  return lines;
+}
+
+// index 줄이 연 mapping의 직속 자식 줄들: 뒤따르는 더 깊은 줄 중 첫 줄과 같은 열인 것.
+// `- ` 항목은 내용 열로 다시 썼으므로 `steps:\n- uses: ...`처럼 부모와 같은 열에 쓴
+// sequence도 자식으로 잡힌다.
+function yamlChildren(lines, index) {
+  const parent = lines[index].indent;
+  const result = [];
+  let column;
+  for (let i = index + 1; i < lines.length && lines[i].indent > parent; i++) {
+    column ??= lines[i].indent;
+    if (lines[i].indent === column) result.push(i);
+  }
+  return result;
+}
+
+function setupNodeSteps(ci) {
+  const lines = yamlLines(ci);
+  const jobs = lines.findIndex((line) => line.indent === 0 && line.entry?.key === "jobs");
+  if (jobs === -1) return [];
+  const steps = [];
+  for (const job of yamlChildren(lines, jobs)) {
+    const jobId = lines[job].entry?.key;
+    const stepsKey = yamlChildren(lines, job).find((i) => lines[i].entry?.key === "steps");
+    if (stepsKey === undefined) continue;
+    // 각 step은 `- `로 시작하는 줄이고, 그 step의 키는 그 줄과 뒤따르는 같은 열의 줄이다.
+    const stepLines = yamlChildren(lines, stepsKey);
+    stepLines.forEach((start, n) => {
+      if (!lines[start].item) return;
+      const end = stepLines.slice(n + 1).find((i) => lines[i].item) ?? Infinity;
+      const keys = stepLines.filter((i) => i >= start && i < end);
+      const find = (name) => keys.find((i) => lines[i].entry?.key === name);
+      const uses = find("uses");
+      if (uses === undefined || !/^actions\/setup-node(@|$)/.test(lines[uses].entry.value)) return;
+      const withKey = find("with");
+      const step = { job: jobId, line: lines[uses].line };
+      if (withKey !== undefined && lines[withKey].entry.value.startsWith("{")) {
+        steps.push({ ...step, flow: true, line: lines[withKey].line });
+        return;
+      }
+      const version =
+        withKey === undefined ? undefined : yamlChildren(lines, withKey).find((i) => lines[i].entry?.key === "node-version");
+      steps.push(version === undefined ? step : { ...step, line: lines[version].line, value: lines[version].entry.value });
+    });
+  }
+  return steps;
+}
+
 function nodeVersionMismatches({ readRoot }) {
   const packageText = readRoot("package.json");
   if (packageText === null) return [];
@@ -190,19 +279,16 @@ function nodeVersionMismatches({ readRoot }) {
 
   const ci = readRoot(ciPath);
   if (ci === null) return [`${ciPath}가 없다. CI가 package.json engines.node 하한(${lower})으로 돌아야 한다.`];
-  const versions = ci
-    .split("\n")
-    .map((line, index) => ({ line: index + 1, value: line.match(/^\s*node-version:\s*(.+?)\s*(?:#.*)?$/)?.[1] }))
-    .filter(({ value }) => value !== undefined)
-    .map(({ line, value }) => ({ line, value: value.replace(/^(["'])(.*)\1$/, "$2") }));
-  if (versions.length === 0) return [`${ciPath}에 node-version이 없다. setup-node에 node-version: ${lower}를 적는다.`];
-  return versions
-    .filter(({ value }) => value !== lower)
-    .map(
-      ({ line, value }) =>
-        `${ciPath}:${line}의 node-version은 ${value}인데 package.json engines.node 하한은 ${lower}다. ` +
-        "하한을 바꿀 때는 engines와 ci.yml의 모든 node-version을 같은 commit에서 함께 바꾼다."
-    );
+  const steps = setupNodeSteps(ci);
+  if (steps.length === 0) return [`${ciPath}의 jobs.<id>.steps에 actions/setup-node step이 없다. with.node-version: ${lower}로 추가한다.`];
+  const fix = "하한을 바꿀 때는 engines와 ci.yml의 모든 setup-node node-version을 같은 commit에서 함께 바꾼다.";
+  return steps.flatMap(({ job, line, value, flow }) => {
+    const where = `${ciPath}:${line}(job ${job})`;
+    if (flow) return [`${where}의 setup-node with를 flow style로 적었다. 이 검사가 읽도록 block style로 쓰고 node-version: ${lower}를 둔다.`];
+    if (value === undefined) return [`${where}의 actions/setup-node에 with.node-version이 없다. node-version: ${lower}를 적는다.`];
+    if (value !== lower) return [`${where}의 node-version은 ${value}인데 package.json engines.node 하한은 ${lower}다. ${fix}`];
+    return [];
+  });
 }
 
 const CHECKS = [
@@ -221,10 +307,15 @@ export function findViolations(root) {
     fileSet: new Set(files.filter((file) => !broken.has(file))),
     // CRLF로 저장한 파일도 같은 결과가 나오게 줄 끝을 LF로 바꿔 읽는다.
     read: (file) => readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n"),
-    // 검사 경로 밖의 루트 파일(package.json, ci.yml). 없거나 symlink면 null이다.
+    // 검사 경로 밖의 루트 파일(package.json, ci.yml). 없거나, 경로의 어느 요소든
+    // (`.github`·`workflows` 폴더 포함) symlink면 null이다.
     readRoot: (file) => {
+      const parts = file.split("/");
       try {
-        if (!lstatSync(join(root, file)).isFile()) return null;
+        for (let i = 1; i <= parts.length; i++) {
+          const stat = lstatSync(join(root, ...parts.slice(0, i)));
+          if (stat.isSymbolicLink() || (i === parts.length && !stat.isFile())) return null;
+        }
       } catch {
         return null;
       }
