@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { withLock } from "./stateStore";
+import { readApproval, withLock, writeNewApproval } from "./stateStore";
 
 let dir: string;
 
@@ -97,4 +97,15 @@ describe("리뷰 blocker 1 재현", () => {
 
     expect(result.stdout.trim()).toBe("FAILED true");
   }, 15_000);
+});
+
+describe("writeNewApproval", () => {
+  it("같은 id의 승인이 이미 있으면 덮어쓰지 않고 실패한다", () => {
+    const approvals = join(dir, "approvals");
+    const first = { approvalId: "ap-leetcode-202611301200-ab12", platform: "leetcode" as const, cap: 6, createdAt: "2026-11-30T12:00:00Z", closedAt: "2026-11-30T13:00:00Z", submissions: [] };
+
+    writeNewApproval(approvals, first);
+    expect(() => writeNewApproval(approvals, { ...first, closedAt: undefined })).toThrow();
+    expect(readApproval(approvals, first.approvalId).closedAt).toBe("2026-11-30T13:00:00Z");
+  });
 });

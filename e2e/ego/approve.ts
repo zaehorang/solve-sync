@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 
 import { isCodingPlatform, type CodingPlatform } from "../../src/shared/types";
 import { EGO_PROBLEMS, SUBMIT_CAP } from "./stages";
-import { defaultPaths, listApprovals, withLock, writeApproval, type Approval } from "./stateStore";
+import { defaultPaths, listApprovals, withLock, writeApproval, writeNewApproval, type Approval } from "./stateStore";
 
 export interface ApprovalLedger {
   /** 승인 디렉터리의 지금 승인들. */
@@ -44,6 +44,10 @@ export function createApproval(
   const previous = (ledger.existing ?? []).filter((approval) => approval.platform === platform);
   const open = previous.find((approval) => approval.closedAt === undefined && approval.submissions.length < approval.cap);
   const latest = [...previous].sort((left, right) => left.createdAt.localeCompare(right.createdAt)).at(-1);
+
+  if (latest === undefined && ledger.supersedes !== undefined) {
+    return { ok: false, reason: `${platform}에는 앞 승인이 없다. --supersedes ${ledger.supersedes}를 주지 않는다.` };
+  }
 
   if (open !== undefined && (ledger.supersedes !== open.approvalId || open.approvalId !== latest?.approvalId || (ledger.reason ?? "").trim() === "")) {
     return {
@@ -117,11 +121,12 @@ function main(): void {
     });
 
     if (created.ok) {
+      // 새 승인을 배타 생성으로 먼저 쓴다. 같은 id가 있으면 throw해서 앞 승인을 건드리지 않는다.
+      writeNewApproval(paths.approvalDir, created.approval);
+
       if (created.closed !== undefined) {
         writeApproval(paths.approvalDir, created.closed);
       }
-
-      writeApproval(paths.approvalDir, created.approval);
     }
 
     return created;

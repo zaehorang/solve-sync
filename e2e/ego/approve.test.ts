@@ -72,6 +72,12 @@ describe("리뷰 blocker 4 재현", () => {
     });
   });
 
+  it("앞 승인이 없는 플랫폼에 --supersedes를 주면 거부한다", () => {
+    expect(createApproval("programmers", [], NOW, "ab12", { existing: [open], supersedes: open.approvalId, reason: "x" }).ok).toBe(false);
+    expect(createApproval("programmers", [], NOW, "ab12", { supersedes: "ap-programmers-000000000000-0000", reason: "x" }).ok).toBe(false);
+    expect(createApproval("programmers", [], NOW, "ab12", {}).ok).toBe(true);
+  });
+
   it("다른 플랫폼의 승인은 상관없다", () => {
     expect(createApproval("swea", ["AV134DPqAA8CFAYh=25", "AV5QSEhaA5sDFAUq=1"], NOW, "ab12", { existing: [open] }).ok).toBe(true);
   });

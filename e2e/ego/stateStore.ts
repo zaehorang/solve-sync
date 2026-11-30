@@ -200,6 +200,12 @@ export function writeApproval(dir: string, approval: Approval): void {
   writeFileSync(approvalPath(dir, approval.approvalId), `${JSON.stringify(approval, null, 2)}\n`, "utf8");
 }
 
+/** 새 승인 파일을 배타 생성(`wx`)한다. 같은 id가 이미 있으면 덮어쓰지 않고 throw한다. */
+export function writeNewApproval(dir: string, approval: Approval): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(approvalPath(dir, approval.approvalId), `${JSON.stringify(approval, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+}
+
 /** 잠금 안에서 실행 상태와 그 run의 승인을 함께 다시 읽고 고쳐 쓴다. `fn`이 `null`을 돌려주면 아무것도 쓰지 않는다. */
 export function updateRunAndApproval<T>(
   paths: StorePaths,
