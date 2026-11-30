@@ -63,6 +63,22 @@ describe("classifyVerdict", () => {
     // 문제 page의 통계 문구는 결과가 아니다.
     expect(classifyVerdict("leetcode", "Accepted 23,208,748/40M")).toBe("other");
     expect(classifyVerdict("leetcode", "Runtime Error")).toBe("other");
+    // 결과 h3는 testcase 수가 공백 없이 붙는다(2026-11-30 실측). 공백·줄바꿈 변형도 같다.
+    expect(classifyVerdict("leetcode", "Wrong Answer0 / 66 testcases passed")).toBe("rejected");
+    expect(classifyVerdict("leetcode", "Wrong Answer 0 / 66 testcases passed")).toBe("rejected");
+    expect(classifyVerdict("leetcode", "Wrong Answer\n12/66 testcases passed")).toBe("rejected");
+    expect(classifyVerdict("leetcode", "Accepted66 / 66 testcases passed")).toBe("accepted");
+    // 경계: testcase 수 꼴이 아니면 앞부분이 같아도 판정하지 않는다.
+    expect(classifyVerdict("leetcode", "Wrong Answers")).toBe("other");
+    expect(classifyVerdict("leetcode", "Wrong Answer123")).toBe("other");
+    expect(classifyVerdict("leetcode", "Accepted 23,208,748/40M testcases passed")).toBe("other");
+    expect(classifyVerdict("leetcode", "Runtime Error0 / 66 testcases passed")).toBe("other");
+    // 통과 수가 판정과 모순이면 판정하지 않는다: Accepted는 N=M>0, Wrong Answer는 0≤N<M.
+    expect(classifyVerdict("leetcode", "Wrong Answer67 / 66 testcases passed")).toBe("other");
+    expect(classifyVerdict("leetcode", "Wrong Answer66 / 66 testcases passed")).toBe("other");
+    expect(classifyVerdict("leetcode", "Accepted65 / 66 testcases passed")).toBe("other");
+    expect(classifyVerdict("leetcode", "Accepted0 / 0 testcases passed")).toBe("other");
+    expect(classifyVerdict("leetcode", "Wrong Answer65 / 66 testcases passed")).toBe("rejected");
     expect(classifyVerdict("programmers", "정답입니다!")).toBe("accepted");
     expect(classifyVerdict("programmers", "틀렸습니다!")).toBe("rejected");
     expect(classifyVerdict("swea", "축하합니다. Pass입니다.제출이 완료되었습니다.확인닫기")).toBe("accepted");

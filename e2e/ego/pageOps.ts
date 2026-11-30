@@ -112,6 +112,7 @@ export type PageOp =
     }
   | { readonly op: "sweaContestProbId" }
   | { readonly op: "markModalTitle" }
+  | { readonly op: "markLeetcodeResult" }
   | { readonly op: "guardResult" }
   | { readonly op: "exists"; readonly selector: string }
   | { readonly op: "markPopup"; readonly index: number; readonly text: string; readonly kind: SweaPopup };
@@ -231,10 +232,18 @@ export function pageScript(arg: PageOp): unknown {
     case "bodyText":
       return doc.body.innerText;
     case "leetcodeVerdictTexts":
-      // Accepted는 `[data-e2e-locator="submission-result"]`, Wrong Answer는 그것이 없고 `h3`에만 있다(2026-11-30 실측).
-      return [text(doc.querySelector('[data-e2e-locator="submission-result"]')), ...[...doc.querySelectorAll("h3")].map(text)].filter(
-        (value): value is string => value !== null
-      );
+      // 관찰(2026-11-30): Accepted는 `[data-e2e-locator="submission-result"]`가 있었고, 0/66 오답은 그것이 없어 판정 코드가
+      // `h3`를 읽는다(결과 탭 제목에도 같은 판정이 표시된다). 그 오답의 h3 text는 `Wrong Answer0 / 66 testcases passed`였다.
+      // 현재 제출의 결과 패널을 가리키는 selector는 실측 근거가 없어 쓰지 않고 모든 `h3`를 후보로 돌려준다.
+      // 한계: 다른 제출의 결과 h3가 함께 남아 있어도 후보를 걸러내지 못한다. `waitForVerdict`가 후보 판정이 서로
+      // 다르면 결정하지 않고 기다리는 것으로만 막는다(전부 같은 판정이면 그 판정으로 본다).
+      // 채점 click 직전에 단 표식(`markLeetcodeResult`)이 있는 node는 앞 제출의 결과라 후보에서 뺀다.
+      // 남은 위험: 대기 중 앞 오답이 새 node로 다시 그려지면 그것을 이번 결과로 읽을 수 있다. 이번 제출이 실제로 Accepted였다면
+      // 확장 toast·Sync History가 생겨 `wrong` 관찰이 실패하고 judge도 commit 수로 잡으므로 다음 제출 허가는 열리지 않는다.
+      return [
+        text(doc.querySelector('[data-e2e-locator="submission-result"]:not([data-ego-before])')),
+        ...[...doc.querySelectorAll("h3:not([data-ego-before])")].map(text)
+      ].filter((value): value is string => value !== null);
     case "programmersModal": {
       const root = doc.querySelector("#modal-dialog");
       const title = root?.querySelector(".modal-title");
@@ -341,6 +350,12 @@ export function pageScript(arg: PageOp): unknown {
     case "sweaContestProbId":
       // SWEA 풀이 page의 문제 식별자는 이 hidden input에만 있다(docs/platforms/SWEA.md).
       return (doc.querySelector("input#contestProbId") as HTMLInputElement | null)?.value ?? null;
+    case "markLeetcodeResult":
+      // 채점 click 직전에 앞 제출의 결과 node에 표식을 단다. 판정은 표식 없는(이후 새로 그려진) node만 본다.
+      // LeetCode 결과 h3는 두 번째 결과에서 새 node다(docs/platforms/LEETCODE.md, #78 실측).
+      doc.querySelectorAll('[data-e2e-locator="submission-result"], h3').forEach((node) => node.setAttribute("data-ego-before", ""));
+
+      return true;
     case "markModalTitle":
       // 앞 결과의 title에 표식을 단다. 결과 대기는 표식 없는(새로 그려진) title만 본다.
       doc.querySelectorAll("#modal-dialog .modal-title").forEach((node) => node.setAttribute("data-ego-before", ""));
@@ -916,6 +931,10 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
     }
   }
 
+  if (platform === "leetcode") {
+    await run(page, { op: "markLeetcodeResult" });
+  }
+
   if (platform === "programmers") {
     // 앞 결과의 title에 표식을 단다. 결과 대기는 새로 그려진 title만 이번 결과로 읽는다.
     await run(page, { op: "markModalTitle" });
@@ -1118,7 +1137,15 @@ export async function waitForVerdict(
 
       const texts = await run<string[]>(page, { op: "leetcodeVerdictTexts" });
 
-      return texts.map((value) => classifyVerdict("leetcode", value)).find((verdict) => verdict !== "other") ?? null;
+      // 채점 중 문구(`Pending`·`Judging`)가 보이면 결과가 아직 아니다. 다른 후보가 있어도 정하지 않고 기다린다.
+      if (texts.some((value) => /^(Pending|Judging)/u.test(value.replace(/\u00a0/gu, " ").trim()))) {
+        return null;
+      }
+
+      // 후보 판정이 충돌하면(결과 패널을 가리지 못하는 한계) 어느 쪽이 이번 제출인지 모르니 정하지 않고 기다린다.
+      const verdicts = new Set(texts.map((value) => classifyVerdict("leetcode", value)).filter((verdict) => verdict !== "other"));
+
+      return verdicts.size === 1 ? [...verdicts][0]! : null;
     }
 
     if (platform === "programmers") {

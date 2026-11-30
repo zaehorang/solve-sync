@@ -10,6 +10,7 @@ import {
   openProblem,
   runStage,
   submitForGrading,
+  waitForVerdict,
   writeCode,
   type EgoPage,
   type ExtOp,
@@ -52,6 +53,8 @@ class FakePage implements EgoPage {
   rateLimit = { fresh: false, running: false };
   textarea: string | null = null;
   verdictText: string | null = null;
+  /** 설정하면 `leetcodeVerdictTexts`가 이 목록을 그대로 돌려준다(여러 h3 후보). */
+  verdictTexts: string[] | null = null;
   toast: { id: number; state: string } | null = null;
   guard: { selector: string; code: string; language: string } | null = null;
   guardResult: { result: string; reason?: string } | null = null;
@@ -169,13 +172,15 @@ class FakePage implements EgoPage {
       case "programmersTextarea":
         return this.textarea;
       case "leetcodeVerdictTexts":
-        return this.verdictText === null ? [] : [this.verdictText];
+        return this.verdictTexts ?? (this.verdictText === null ? [] : [this.verdictText]);
       case "toast":
         return this.toast;
       case "exists":
         return true;
       case "sweaContestProbId":
         return new URL(this.location).searchParams.get("contestProbId");
+      case "markLeetcodeResult":
+        return true;
       case "markModalTitle":
         return true;
       case "armGuard":
@@ -515,6 +520,17 @@ describe("리뷰 blocker 재현", () => {
     expect(readRunState(paths.stateDir, runId).submissions).toHaveLength(1);
   });
 
+  it("LeetCode 채점 click 전에 앞 결과 node에 표식을 단다", async () => {
+    const { runId, grant } = seed("leetcode");
+    const page = new FakePage("leetcode", { code: CODE, language: "python3", url: LC_URL }, read(runId));
+    const ops: string[] = [];
+
+    page.onOp = (op) => ops.push(op.op);
+    await submitForGrading(page, new FakeExt(), grant);
+    expect(ops.indexOf("markLeetcodeResult")).toBeGreaterThanOrEqual(0);
+    expect(ops.indexOf("markLeetcodeResult")).toBeLessThan(ops.indexOf("armGuard"));
+  });
+
   it("2: SWEA 결과 닫기는 채점 확인 popup을 누르지 않는다", async () => {
     const page = new FakePage("swea", { code: CODE, language: "Y", url: SWEA_URL });
 
@@ -579,5 +595,36 @@ describe("리뷰 blocker 재현", () => {
 
     await expect(submitForGrading(page, new FakeExt(), grant)).rejects.toThrow("guard");
     expect(page.codeAtSubmit).toEqual([]);
+  });
+});
+
+describe("waitForVerdict (LeetCode)", () => {
+  const RESULT_URL = "https://leetcode.com/problems/two-sum/submissions/2206190881/";
+  const receipt = { baselineSubmissionId: "1" };
+
+  it("testcase 수가 붙은 실측 문구의 오답을 rejected로 읽는다", async () => {
+    const page = new FakePage("leetcode", { code: CODE, language: "python3", url: RESULT_URL });
+
+    page.verdictTexts = ["Wrong Answer0 / 66 testcases passed"];
+    expect(await waitForVerdict(page, "leetcode", receipt, 1000)).toEqual({ verdict: "rejected" });
+  });
+
+  it("채점 중 문구가 보이면 다른 후보가 있어도 결정하지 않는다", async () => {
+    const page = new FakePage("leetcode", { code: CODE, language: "python3", url: RESULT_URL });
+
+    page.verdictTexts = ["Judging...", "Wrong Answer0 / 66 testcases passed"];
+    expect(await waitForVerdict(page, "leetcode", receipt, 1000)).toEqual({ verdict: "timeout" });
+  });
+
+  it("h3 후보끼리 판정이 충돌하면 결정하지 않고 timeout까지 기다린다(순서와 무관)", async () => {
+    for (const texts of [
+      ["Wrong Answer0 / 66 testcases passed", "Accepted66 / 66 testcases passed"],
+      ["Accepted66 / 66 testcases passed", "Wrong Answer0 / 66 testcases passed"]
+    ]) {
+      const page = new FakePage("leetcode", { code: CODE, language: "python3", url: RESULT_URL });
+
+      page.verdictTexts = texts;
+      expect(await waitForVerdict(page, "leetcode", receipt, 1000)).toEqual({ verdict: "timeout" });
+    }
   });
 });

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CodingPlatform } from "../../src/shared/types";
-import { dismissVerdict, openProblem, pageScript, runStage, submitForGrading, type EgoPage, type ExtOp } from "./pageOps";
+import { dismissVerdict, openProblem, pageScript, runStage, submitForGrading, waitForVerdict, type EgoPage, type ExtOp } from "./pageOps";
 import { readRunState, writeRunState, type RunState, type StageObservation } from "./runState";
 import type { Stage } from "./stages";
 import { writeApproval, type Approval, type StorePaths } from "./stateStore";
@@ -551,5 +551,27 @@ describe("pageScript 자체", () => {
   it("guard는 runtime에 이벤트 listener를 남기지 않는다", () => {
     buildSwea();
     expect(pageScript({ op: "guardResult" })).toBeNull();
+  });
+});
+
+describe("LeetCode 결과 대기: 앞 제출의 결과 h3", () => {
+  const RESULT_URL = "https://leetcode.com/problems/two-sum/submissions/2206190881/";
+
+  it("표식을 단 앞 오답 h3는 후보가 아니고, 새 Judging 중에는 기다린다", async () => {
+    document.body.innerHTML = '<h3>Wrong Answer0 / 66 testcases passed</h3>';
+    const page = new DomPage();
+
+    pageScript({ op: "markLeetcodeResult" });
+    await page.goto(RESULT_URL);
+    // 새 제출이 Judging인 동안 앞 오답이 남아 있다.
+    document.body.insertAdjacentHTML("beforeend", "<h3>Judging...</h3>");
+    expect(await waitForVerdict(page, "leetcode", { baselineSubmissionId: "1" }, 1000)).toEqual({ verdict: "timeout" });
+
+    // 새 결과가 새 node로 그려지면 그것만 읽는다.
+    document.body.insertAdjacentHTML("beforeend", "<h3>Accepted66 / 66 testcases passed</h3>");
+    document.querySelectorAll("h3:not([data-ego-before])").forEach((node) => {
+      if (node.textContent === "Judging...") node.remove();
+    });
+    expect(await waitForVerdict(page, "leetcode", { baselineSubmissionId: "1" }, 1000)).toEqual({ verdict: "accepted" });
   });
 });

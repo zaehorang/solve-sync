@@ -6,7 +6,7 @@
 
 ## Route와 Accepted 감지
 
-> **관찰 강도: 실증 2026-08-25.** 기준 문제로 정답·오답을 실제 제출해 캡처했다. 근거는 [`e2e/fixtures/leetcode/`](../../e2e/fixtures/leetcode/)의 `accepted.json`·`rejected.json`이다. 이 캡처는 정답·오답 각 1회씩이라 결과 panel이 두 번째 제출에서 재사용되는지는 보지 못했다. **2026-11-30 ego QA(run `leetcode-202611300149-133d`)가 오답 결과에서 두 번째 Accepted로 넘어갈 때 확인했다(첫 Accepted → 오답 → 두 번째 Accepted 순서이고, 첫 Accepted를 닫고 곧바로 다시 Accepted를 만드는 경우는 보지 않았다).** 결과 `h3` node는 새로 만들어지고, 그 바깥 panel container와 결과 탭 제목 node는 재사용된다(탭 제목 text가 제자리에서 바뀐다). 이 상태에서도 확장은 두 번째 Accepted를 감지했다. Wrong Answer 화면에는 `data-e2e-locator="submission-result"`가 없고 결과는 `h3`와 탭 제목에만 있다.
+> **관찰 강도: 실증 2026-08-25.** 기준 문제로 정답·오답을 실제 제출해 캡처했다. 근거는 [`e2e/fixtures/leetcode/`](../../e2e/fixtures/leetcode/)의 `accepted.json`·`rejected.json`이다. 이 캡처는 정답·오답 각 1회씩이라 결과 panel이 두 번째 제출에서 재사용되는지는 보지 못했다. **2026-11-30 ego QA(run `leetcode-202611300149-133d`)가 오답 결과에서 두 번째 Accepted로 넘어갈 때 확인했다(첫 Accepted → 오답 → 두 번째 Accepted 순서이고, 첫 Accepted를 닫고 곧바로 다시 Accepted를 만드는 경우는 보지 않았다).** 결과 `h3` node는 새로 만들어지고, 그 바깥 panel container와 결과 탭 제목 node는 재사용된다(탭 제목 text가 제자리에서 바뀐다). 이 상태에서도 확장은 두 번째 Accepted를 감지했다. Wrong Answer 화면에는 `data-e2e-locator="submission-result"`가 없고 결과는 `h3`와 탭 제목에만 있다. **2026-11-30 ego QA(run `leetcode-202611300442-322f`)에서 0/66 통과 Wrong Answer의 결과 `h3` textContent는 `Wrong Answer0 / 66 testcases passed`였다**(testcase 수 node가 공백 없이 붙는다). `h3` text가 판정 단독이라고 가정하지 않는다.
 
 ### 실증된 판정 전이
 
