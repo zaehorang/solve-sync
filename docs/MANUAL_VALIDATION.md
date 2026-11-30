@@ -128,12 +128,20 @@ Store에 올릴 최종 ZIP과 동일한 commit에서 만든 확장을 새 Verifi
 
 ego QA는 실제 Accepted에서 GitHub commit까지의 경로를 확인하지만, Device Flow 최초 설치·재연결과 Dashboard 문안 대조는 사람이 이 절차로 확인한다.
 
-**ego QA 결과를 이 smoke에 쓸 수 있는 범위.** Store ZIP과 같은 commit에서 만든 빌드로 돈 실행만 쓴다. ego QA 보고의 `BUILD_ID`가 그 commit sha이고 dirty가 아니어야 한다. 그런 실행의 판정 통과는 다음을 대신한다.
+**ego QA 결과를 이 smoke에 쓸 수 있는 범위.** Store ZIP에 담긴 파일과 같은 빌드로 돈 실행만 쓴다. 다음 둘을 모두 만족해야 한다.
 
-- 3번 중 세 플랫폼의 실제 Accepted가 해당 branch의 새 commit이 되고, Solution File·Catalog·README가 기대와 같다는 것
-- 4번. 단계표에서 같은 문제를 서로 다른 언어로 Accepted하고, 판정이 README projection을 대조한다
+- ego QA 보고의 `BUILD_ID`가 Store ZIP의 commit sha이고 dirty가 아니다.
+- `BUILD_ID`의 `dist=` 해시가 Store ZIP을 푼 디렉터리의 해시와 같다. commit sha가 같아도 `.env.local`의 GitHub App client ID·slug가 다르면 다른 빌드다. 해시는 `ego:build`와 같은 함수로 잰다. 2026-11-30 실측으로, 풀어 놓은 `package:chrome` ZIP의 해시가 `dist/`의 해시와 같았다.
 
-대신하지 않는 것도 있다. ego profile은 깨끗한 profile이 아니고 Popup 화면을 보지 않는다. 그래서 깨끗한 profile에 설치하는 확인, 3번의 Popup 성공 상태, 2·5·6·7번은 사람이 한다.
+  ```bash
+  unzip -q artifacts/solve-sync-<version>.zip -d <빈 디렉터리>
+  node --import ./e2e/ego/register.mjs --input-type=module \
+    -e 'import { hashDirectory } from "./e2e/ego/buildId.ts"; console.log(hashDirectory(process.argv[1]));' <빈 디렉터리>
+  ```
+
+그런 실행의 판정 통과는 3번 중 세 플랫폼의 실제 Accepted가 해당 branch의 새 commit이 되고 Solution File·Catalog·README가 기대와 같다는 것을 대신한다.
+
+대신하지 않는 것도 있다. ego profile은 깨끗한 profile이 아니고 Popup 화면을 보지 않는다. 그래서 깨끗한 profile에 설치하는 확인, 3번의 Popup 성공 상태, 2·5·6·7번은 사람이 한다. **4번(Programmers 두 언어가 Solution README의 한 문제 행으로 나타나는지)도 사람이 한다.** judge는 기대 README를 제품과 같은 렌더러로 만든다. 그래서 렌더러가 언어별로 행을 나누는 회귀가 생겨도 양쪽 출력이 같아 통과한다.
 
 **SWEA 화면 밖 줄은 ego QA 판정 통과만으로는 확인된 것이 아니다.** ego QA는 렌더된 줄 수가 전체 줄 수보다 적었는지를 단언하지 않는다. 그래서 검증용 풀이가 전부 렌더된 상태였어도 통과한다. 다음 둘 중 하나로 확인한다.
 
