@@ -133,3 +133,14 @@ describe("matchesPage", () => {
     expect(matchesPage(matcher, "https://swexpertacademy.com/main/identity/anonymous/loginPage.do")).toBe(false);
   });
 });
+
+describe("programmersRunFinished", () => {
+  it("값이 채워진 실행 결과 줄이 있을 때만 끝난 것이다", async () => {
+    const { programmersRunFinished } = await import("./submitLogic");
+
+    expect(programmersRunFinished("테스트 1\n입력값 〉 2, 3\n기댓값 〉 6\n실행 결과 〉 테스트를 통과하였습니다.")).toBe(true);
+    expect(programmersRunFinished("테스트 1\n입력값 〉 2, 3\n기댓값 〉 6\n실행 결과 〉")).toBe(false);
+    expect(programmersRunFinished("실행 중...")).toBe(false);
+    expect(programmersRunFinished("")).toBe(false);
+  });
+});

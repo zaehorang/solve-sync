@@ -990,15 +990,17 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
       throw new Error("SWEA 채점 확인 popup을 찾지 못했다. 채점은 시작되지 않았을 수 있지만 허가는 소비됐다. 멈추고 보고한다.");
     }
 
-    // 채점은 이 확인에서 시작한다. 허가가 그새 만료됐거나 확장 설정이 바뀌었으면 누르지 않는다.
-    if (Date.now() > Date.parse(ticket.expiresAt)) {
-      throw new Error("SWEA 채점 확인 전에 제출 허가가 만료됐다. 확인을 누르지 않았다. 허가는 소비됐다. 멈추고 보고한다.");
-    }
-
+    // 채점은 이 확인에서 시작한다. 확장 설정이 바뀌었거나 허가가 만료됐으면 누르지 않는다.
     await assertSettingsStill(ext, consumed.state);
 
     if (!(await run<boolean>(page, { op: "armGuard", selector: SWEA_CONFIRM_CSS, ...guard, popup: { kind: "submit-confirm", rules: SWEA_POPUP_RULES } }))) {
       throw new Error("SWEA 채점 확인 버튼이 사라졌다. 누르지 않았다. 허가는 소비됐다. 멈추고 보고한다.");
+    }
+
+    // 만료는 click 직전, 마지막 await 뒤에 본다. 앞의 확인들을 기다리는 사이 만료될 수 있다.
+    if (Date.now() > Date.parse(ticket.expiresAt)) {
+      await run(page, { op: "guardResult" });
+      throw new Error("SWEA 채점 확인 전에 제출 허가가 만료됐다. 확인을 누르지 않았다. 허가는 소비됐다. 멈추고 보고한다.");
     }
 
     const confirmed = await guardedClick(page, SWEA_CONFIRM_CSS, "confirm submission");

@@ -156,7 +156,7 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 | 소비(`submitForGrading`, 누르기 직전) | 허가 id가 다르거나 이미 씀(잠금 안에서 다시 읽어 한 번만 성공), 만료(5분), 지금 다시 읽은 확장 설정이 위 조건에 어긋남, 허가 때와 다른 확장·TaskSpace(문제 page도 같은 TaskSpace여야 한다), 다른 문제의 page, 언어가 다름, editor code의 hash가 허가와 다름, Programmers `textarea#code`(확장이 읽는 값)가 허가와 다름, SWEA는 dry-run 전 editor hash·dry-run 결과·page 제출횟수(승인 당시 값 + 승인의 그 문제 제출 수), LeetCode rate limit 문구가 떠 있음 |
 | click 직전 | 확장 설정을 다시 읽어 Auto Sync·GitHub 연결·저장소·branch가 어긋남(확장 확인의 GitHub 요청을 기다리는 사이 바뀐 것), SWEA 채점 확인 전에는 허가 만료와 같은 설정 확인도 한다 |
 | click 순간(page 안 guard) | editor code·언어·URL이 소비 때 본 값과 다름, Programmers `textarea#code`가 다름, SWEA `input#contestProbId`가 허가한 문제가 아님, SWEA popup 버튼이면 click 순간 그 popup의 종류가 다름. window capture 단계에서 click을 막는다 |
-| 관찰 | Programmers Run이 끝나지 않음(값이 빈 `실행 결과 〉` 줄이 남음), 앞 결과 modal이 닫히지 않음(제출하지 않는다), 결과 title이 새로 그려지지 않음, Sync History를 읽지 못함. 모두 통과가 아니다 |
+| 관찰 | Programmers Run이 결과까지 끝나지 않음(값이 빈 `실행 결과 〉` 줄이 남았거나 그 줄이 없음), 앞 결과 modal이 닫히지 않음(제출하지 않는다), 결과 title이 새로 그려지지 않음, Sync History를 읽지 못함. 모두 통과가 아니다 |
 
 위협 모델은 ADR 0049에 있다. 이 gate는 협조적이고 순차로 도는 QA 에이전트의 실수와 page 상태 변화를 막는다. 악의적인 경합은 막지 않는다. 소비 기록은 누르기 **전에** 상태 파일과 승인 파일에 쓴다. 누른 뒤 스크립트가 죽어도 그 제출은 센다. 판정이 실패한 뒤 다시 judge해 통과해도 실패 기록은 지워지지 않는다 — 판정이 실패하면 멈추는 것이 규칙이기 때문이다. SWEA의 세 popup(채점 확인, 언어 변경, 결과)은 같은 확인 버튼을 가지므로 함수마다 text로 자기 popup을 가린 뒤에만 누른다.
 

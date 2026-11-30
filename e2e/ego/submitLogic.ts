@@ -216,17 +216,17 @@ export function classifySweaPopup(text: string): SweaPopup {
   return rule?.kind ?? "other";
 }
 
-/** Programmers `#output`의 Run이 끝났는가. 실행 중에는 테스트마다 값이 빈 `실행 결과 〉` 줄이 있고, 끝나면 값이
- * 채워진다(2026-11-30 실측: 정답 code와 컴파일 오류 code 둘 다). 오류면 그 줄 자체가 없다. */
+/** Programmers `#output`의 Run이 결과까지 끝났는가. 실행 중에는 테스트마다 값이 빈 `실행 결과 〉` 줄이 있고,
+ * 끝나면 값이 채워진다(2026-11-30 실측). **`실행 결과 〉` 줄이 하나도 없으면 끝난 것으로 보지 않는다** — "실행 중"
+ * 같은 문구만 있는 출력과 구분할 수 없기 때문이다. 컴파일 오류 출력도 그 줄이 없어 `false`가 된다(실패 쪽으로 기운다). */
 export function programmersRunFinished(text: string): boolean {
-  return text
+  const results = text
     .replace(/\u00a0/gu, " ")
     .split("\n")
-    .every((line) => {
-      const match = /^\s*실행 결과\s*〉(.*)$/u.exec(line);
+    .map((line) => /^\s*실행 결과\s*〉(.*)$/u.exec(line))
+    .filter((match): match is RegExpExecArray => match !== null);
 
-      return match === null || match[1]!.trim() !== "";
-    });
+  return results.length > 0 && results.every((match) => match[1]!.trim() !== "");
 }
 
 export type Verdict = "accepted" | "rejected" | "other";

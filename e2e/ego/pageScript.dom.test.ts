@@ -38,6 +38,7 @@ class DomPage implements EgoPage {
   beforeClick: ((css: string) => void) | null = null;
   afterFill: (() => void) | null = null;
   onTick: (() => void) | null = null;
+  onEvaluate: ((arg: unknown) => void) | null = null;
 
   async goto(url: string): Promise<void> {
     (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(url);
@@ -46,7 +47,11 @@ class DomPage implements EgoPage {
     return location.href;
   }
   async evaluate<A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> {
-    return (await fn(arg)) as Awaited<R>;
+    const result = (await fn(arg)) as Awaited<R>;
+
+    this.onEvaluate?.(arg);
+
+    return result;
   }
   async click(selector: string): Promise<void> {
     const css = selector.replace(/^loc=css:/u, "");
@@ -435,6 +440,45 @@ describe("blocker 5: 검증한 입력이 click까지 유지돼야 한다", () =>
 
     await expect(submitForGrading(page, new FakeExt(), grant)).rejects.toThrow("blocked(textarea)");
     expect(graded).toEqual([]);
+  });
+});
+
+describe("재리뷰 2 재현", () => {
+  it("SWEA: 채점 확인 guard를 다는 사이 허가가 만료되면 확인을 누르지 않는다", async () => {
+    buildSwea();
+
+    const page = new DomPage();
+    const { grant } = seed("swea");
+
+    await page.goto(SWEA_URL);
+    sweaRunProduces(page, "#1 3");
+    page.onEvaluate = (arg) => {
+      const op = arg as { op?: string; popup?: unknown };
+
+      if (op.op === "armGuard" && op.popup !== undefined) {
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 6 * 60_000 });
+      }
+    };
+
+    await expect(submitForGrading(page, new FakeExt(), grant)).rejects.toThrow("만료");
+    vi.useRealTimers();
+    expect(graded).toEqual([]);
+  });
+
+  it("Programmers: #output이 '실행 중' 문구로만 바뀌고 결과가 없으면 ran이 아니다", async () => {
+    buildProgrammers();
+
+    const page = new DomPage();
+    const { runId, grant } = seed("programmers");
+
+    await page.goto(PG_URL);
+    document.querySelector("#run-code")!.addEventListener("click", () => {
+      document.querySelector("#output")!.textContent = "실행 중...";
+    });
+
+    await runStage(page, new FakeExt(), grant);
+    expect(readRunState(paths.stateDir, runId).observations?.at(-1)?.ran).toBe(false);
+    expect(stageObservationProblem(readRunState(paths.stateDir, runId), "run")).not.toBeNull();
   });
 });
 

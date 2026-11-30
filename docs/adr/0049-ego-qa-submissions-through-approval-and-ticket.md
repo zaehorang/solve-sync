@@ -30,7 +30,7 @@ click 직전과 SWEA 채점 확인 직전에는 다음을 다시 본다.
 
 관찰하지 못한 것은 통과가 아니다.
 
-- Programmers Run이 실행 중(값이 빈 `실행 결과 〉` 줄)에서 멈춘 경우
+- Programmers Run이 실행 중에서 멈춘 경우(값이 빈 `실행 결과 〉` 줄이 남았거나, 그 줄이 하나도 없는 경우. 컴파일 오류 출력도 여기에 들어 실패 쪽으로 기운다)
 - 앞 결과 modal이 닫히지 않은 경우
 - Sync History를 읽지 못한 경우
 
@@ -51,6 +51,8 @@ click 직전과 SWEA 채점 확인 직전에는 다음을 다시 본다.
 - `ego:approve`를 사용자 승인 없이 부른다.
 - 여러 프로세스가 같은 죽은 잠금을 동시에 치우는 경합을 만든다.
 - page 스크립트가 guard보다 먼저 capture listener를 단다.
+- SWEA Run이 code를 읽은 직후에 editor를 원래 code로 되돌려 dry-run을 통과시킨다(Run이 실제로 무엇을 읽었는지는 page 밖에서 알 수 없다).
+- 마지막 확장 설정 조회와 `armGuard` 사이에 Auto Sync를 끈다(그 틈은 page 밖 설정이라 click guard가 볼 수 없다).
 
 이런 것은 skill 규칙과 사람의 승인이 맡는다. 실패 방향은 늘 **멈춤**이다. 확인할 수 없는 것은 통과로 보지 않는다.
 
