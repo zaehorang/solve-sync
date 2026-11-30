@@ -325,6 +325,114 @@ describe("GitHub background client", () => {
     expect(requestPaths(fetchImpl)).toEqual(["/repos/octo/algorithms/git/ref/heads/main"]);
   });
 
+  it("bypasses the browser HTTP cache on every GitHub request", async () => {
+    const fetchImpl = mockFetch(
+      jsonResponse(refResponse("refs/heads/main", "base-sha")),
+      jsonResponse(commitResponse("base-sha", "base-tree-sha")),
+      jsonResponse(treeResponse("base-tree-sha")),
+      jsonResponse({ sha: "blob-sha" }, 201),
+      jsonResponse({ sha: "tree-sha" }, 201),
+      jsonResponse(commitResponse("commit-sha", "tree-sha"), 201),
+      jsonResponse(refResponse("refs/heads/main", "commit-sha")),
+      jsonResponse([repoResponse("octo/alpha", "main")])
+    );
+    const client = makeClient(fetchImpl);
+
+    await client.commitFiles({
+      owner: "octo",
+      name: "algorithms",
+      branchName: "main",
+      message: "solve: leetcode 0001 two sum in swift",
+      files: [{ path: "leetcode/README.md", content: "# README\n" }]
+    });
+    await client.listRepositories();
+
+    const inits = fetchCalls(fetchImpl).map(([, init]) => init);
+    expect(inits).toHaveLength(8);
+    expect(inits.map((init) => init?.cache)).toEqual(Array(8).fill("no-store"));
+  });
+
+  it("reads the new head on a conflict retry even when GitHub allows caching the ref for 60 seconds", async () => {
+    // GitHub GET 응답의 `Cache-Control: private, max-age=60`을 지키는 브라우저 HTTP cache 모사.
+    // `cache: "no-store"` 요청만 cache를 건너뛴다.
+    const cache = new Map<string, string>();
+    let currentHead = "head-1";
+    const patchedParents: string[][] = [];
+    let patchCount = 0;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? "GET";
+      const cacheable = method === "GET" && init?.cache !== "no-store";
+      const cached = cache.get(url.pathname);
+
+      if (cacheable && cached !== undefined) {
+        return new Response(cached, { status: 200 });
+      }
+
+      let body: unknown;
+      let status = 200;
+
+      if (method === "GET" && url.pathname.endsWith("/git/ref/heads/main")) {
+        body = refResponse("refs/heads/main", currentHead);
+      } else if (method === "GET" && url.pathname.includes("/git/commits/")) {
+        const sha = url.pathname.split("/").pop() ?? "";
+        body = commitResponse(sha, `${sha}-tree`);
+      } else if (method === "GET" && url.pathname.includes("/git/trees/")) {
+        body = treeResponse(url.pathname.split("/").pop() ?? "");
+      } else if (method === "POST" && url.pathname.endsWith("/git/blobs")) {
+        body = { sha: "blob-sha" };
+        status = 201;
+      } else if (method === "POST" && url.pathname.endsWith("/git/trees")) {
+        body = { sha: "new-tree-sha" };
+        status = 201;
+      } else if (method === "POST" && url.pathname.endsWith("/git/commits")) {
+        const parents = (JSON.parse(String(init?.body)) as { parents: string[] }).parents;
+        patchedParents.push(parents);
+        body = commitResponse("new-commit-sha", "new-tree-sha");
+        status = 201;
+      } else if (method === "PATCH") {
+        patchCount += 1;
+        const parents = patchedParents[patchedParents.length - 1] ?? [];
+
+        if (parents[0] !== currentHead) {
+          return new Response(JSON.stringify({ message: "Update is not a fast forward" }), {
+            status: 422
+          });
+        }
+
+        currentHead = "new-commit-sha";
+        body = refResponse("refs/heads/main", currentHead);
+      } else {
+        throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+      }
+
+      const text = JSON.stringify(body);
+
+      if (method === "GET" && init?.cache !== "no-store") {
+        cache.set(url.pathname, text);
+      }
+
+      return new Response(text, { status });
+    }) as unknown as GitHubFetch;
+    const client = makeClient(fetchImpl);
+
+    // 첫 Sync가 head-1을 읽어 cache에 남긴다. 그 사이 다른 Sync가 head를 옮겼다.
+    await client.readBranchHead({ owner: "octo", name: "algorithms", branchName: "main" });
+    currentHead = "head-2";
+
+    const result = await client.commitFiles({
+      owner: "octo",
+      name: "algorithms",
+      branchName: "main",
+      message: "solve: leetcode 0001 two sum in cpp",
+      files: [{ path: "leetcode/README.md", content: "# README\n" }]
+    });
+
+    expect(patchedParents).toEqual([["head-2"]]);
+    expect(patchCount).toBe(1);
+    expect(result.branch.sha).toBe("new-commit-sha");
+  });
+
   it("normalizes branch protected, rate limited, and auth failures", async () => {
     await expectProtectedBranchFailure();
     await expectRateLimitedFailure();

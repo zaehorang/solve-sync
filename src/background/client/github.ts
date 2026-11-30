@@ -766,6 +766,10 @@ async function sendGitHubRequest(
   try {
     return await auth.fetchImpl(buildApiUrl(auth.apiBaseUrl, path), {
       ...init,
+      // GitHub GET 응답은 `Cache-Control: private, max-age=60`이라 기본값이면 브라우저
+      // HTTP cache가 60초 동안 옛 branch head·목록을 돌려준다. 이 값으로 commit base를
+      // 만들면 ref PATCH가 non-fast-forward가 된다. 모든 요청이 최신을 읽어야 한다.
+      cache: "no-store",
       headers: buildHeaders(accessToken, init)
     });
   } catch (error) {
