@@ -46,14 +46,9 @@ export interface TestConnectionInput extends GitHubRepositoryInput {
   branchName: string;
 }
 
-export interface ReadBranchHeadInput extends GitHubRepositoryInput {
-  branchName: string;
-}
-
-export interface ReadTextFileInput extends GitHubRepositoryInput {
+export interface ReadBranchSnapshotInput extends GitHubRepositoryInput {
   repository?: SyncRepository;
   branchName: string;
-  path: string;
 }
 
 export interface TestConnectionResult {
@@ -69,12 +64,28 @@ export interface CommitGitDataInput extends GitHubRepositoryInput {
   files: GitTreeFile[];
   message: string;
   /**
+   * `files`를 계산할 때 읽은 branch 상태(`readBranchSnapshot`). 주면 그 commit과 tree를
+   * parent·base tree로 쓴다. 주지 않으면 commit 직전에 branch를 다시 읽는데, 그러면
+   * `files`를 계산한 뒤 다른 writer가 올린 내용을 모르고 그 위에 덮어쓴다. head가 그 사이
+   * 움직였다면 ref update가 conflict로 끝나고 `onConflict`가 최신 상태로 다시 계산한다.
+   */
+  base?: BranchSnapshot;
+  /**
    * ref update가 conflict로 끝나면 최신 branch 기준으로 payload를 다시 만든다. `null`을
    * 돌려주면 최신 branch에 이미 반영된 것으로 보고 commit하지 않는다.
    */
   onConflict?: (
     context: CommitConflictRetryContext
   ) => Promise<CommitGitDataPayload | null> | CommitGitDataPayload | null;
+}
+
+/** 한 branch head, 그 tree와 그 tree에서 읽는 파일. 파일 읽기와 commit이 같은 SHA를 기준으로 한다. */
+export interface BranchSnapshot {
+  repository: SyncRepository;
+  branch: SyncBranch;
+  baseCommitSha: string;
+  baseTreeSha: string;
+  readTextFile(path: string): Promise<string | null>;
 }
 
 export interface CommitGitDataPayload {
@@ -272,23 +283,30 @@ export class GitHubClient {
     });
   }
 
-  async readTextFile(input: ReadTextFileInput): Promise<string | null> {
+  /** branch ref를 한 번 읽고 그 commit·tree를 고정한다. 이후 `readTextFile`은 모두 이 tree에서 읽는다. */
+  async readBranchSnapshot(input: ReadBranchSnapshotInput): Promise<BranchSnapshot> {
     return this.withNormalizedErrors(async () => {
       const repository = input.repository ?? (await this.getRepository(input));
       const base = await this.readBranchBaseContext(repository, input.branchName);
 
-      return this.readTextFileFromTree(repository, base.tree, input.path);
+      return {
+        repository,
+        branch: base.branch,
+        baseCommitSha: base.baseCommitSha,
+        baseTreeSha: base.baseTreeSha,
+        readTextFile: (path) =>
+          this.withNormalizedErrors(async () =>
+            this.readTextFileFromTree(repository, base.tree, path)
+          )
+      };
     });
-  }
-
-  async readBranchHead(input: ReadBranchHeadInput): Promise<SyncBranch> {
-    return this.withNormalizedErrors(async () => this.getBranchRef(input, input.branchName));
   }
 
   async commitFiles(input: CommitGitDataInput): Promise<CommitGitDataResult> {
     return this.withNormalizedErrors(async () => {
       const repository = input.repository ?? repositoryFromInput(input);
-      const firstBase = await this.readBranchBaseContext(repository, input.branchName);
+      const firstBase =
+        input.base ?? (await this.readBranchBaseContext(repository, input.branchName));
       const firstPayload = toCommitGitDataPayload(input);
 
       try {
@@ -474,7 +492,7 @@ export class GitHubClient {
   private async commitFilesOnBase(
     repository: SyncRepository,
     input: Pick<CommitGitDataInput, "branchName">,
-    base: BranchBaseContext,
+    base: Pick<BranchBaseContext, "branch" | "baseCommitSha" | "baseTreeSha">,
     payload: CommitGitDataPayload
   ): Promise<CommitGitDataResult> {
     const treeEntries: BlobTreeEntry[] = [];
@@ -766,6 +784,11 @@ async function sendGitHubRequest(
   try {
     return await auth.fetchImpl(buildApiUrl(auth.apiBaseUrl, path), {
       ...init,
+      // GitHubClient 요청은 브라우저 HTTP cache를 쓰지 않는다. GitHub GET 응답이
+      // `Cache-Control: private, max-age=60`이면 브라우저가 그 시간 동안 옛 branch head·목록을
+      // 재사용할 수 있고, 그 head를 base로 만든 commit은 ref update에서 non-fast-forward가
+      // 된다(2026-11-30 QA 증상, 원인은 가설). 상태 판단에 쓰는 읽기는 최신이어야 한다.
+      cache: "no-store",
       headers: buildHeaders(accessToken, init)
     });
   } catch (error) {

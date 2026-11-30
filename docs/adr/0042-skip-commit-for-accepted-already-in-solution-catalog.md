@@ -18,7 +18,7 @@ processed 보관함은 기기 안의 기록이라 사라질 수 있다. 같은 A
 
 ## processed 기록에 남기는 commit sha
 
-processed 항목은 `commitSha: string`을 요구한다. commit을 건너뛰었으면 **이 Accepted를 담고 있다고 확인한 Sync Branch head sha**를 남긴다. 처음 읽은 Catalog에서 확인했으면 branch ref를 한 번 더 읽고(`readBranchHead`), conflict 뒤에 확인했으면 이미 다시 읽은 head를 쓴다.
+processed 항목은 `commitSha: string`을 요구한다. commit을 건너뛰었으면 **이 Accepted를 담고 있다고 확인한 Sync Branch head sha**를 남긴다. 처음 읽은 Catalog에서 확인했으면 그 Catalog를 읽은 snapshot의 head를, conflict 뒤에 확인했으면 이미 다시 읽은 head를 쓴다. 원래는 처음 읽은 경우 branch ref를 따로 한 번 더 읽었다(`readBranchHead`). 그 사이 다른 writer가 풀이를 되돌린 commit을 올리면 확인하지 않은 head가 기록돼 "확인한 head"라는 이 결정의 취지와 어긋나므로 2026-11-30에 snapshot의 head로 바로잡았다(#132).
 
 그 Accepted를 처음 쓴 commit은 아니다. 그 commit을 찾으려면 commit history를 거슬러 올라가야 하는데, 지금 이 값을 읽는 코드가 없다. head는 그 Accepted를 포함하는 commit이라 뜻이 틀리지 않고, storage schema를 바꾸지 않아도 된다. `string | null`로 바꾸는 방법도 있었지만 schema 검증이 바뀐다. 이전 버전은 `null` 항목 하나 때문에 processed 보관함 전체를 malformed로 보고 비운다.
 
@@ -44,4 +44,4 @@ Catalog merge의 "같은 `acceptedSourceId`면 revision을 세지 않는다" 분
 
 Catalog가 틀리면 이 확인도 틀린다. 사용자가 Catalog 파일을 손으로 고쳐 다른 `lastAcceptedSourceId`를 넣으면 commit이 다시 생기고, 반대로 같은 값을 넣으면 실제로 반영되지 않은 Accepted를 건너뛴다. Catalog는 이 extension이 관리하는 파일이므로 이 위험은 받아들인다.
 
-처음 읽은 Catalog에서 건너뛰는 경우 branch ref 조회가 한 번 늘어난다. 건너뛸 때만 일어난다.
+처음 읽은 Catalog에서 건너뛰는 경우 branch ref 조회가 한 번 늘어났다(2026-11-30 이전 동작). 지금은 Catalog를 읽은 snapshot의 head를 쓰므로 추가 조회가 없다.
