@@ -34,7 +34,8 @@ describe("normalized error contracts", () => {
       "github_conflict_failed",
       "malformed_index",
       "network_failed",
-      "extension_state_unavailable"
+      "extension_state_unavailable",
+      "runtime_sender_rejected"
     ]);
   });
 

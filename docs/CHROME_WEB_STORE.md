@@ -46,7 +46,7 @@ GitHub Release ZIP으로만 배포하던 solve-sync를 Chrome Web Store에서도
 - organization/team repository 지원
 - Chrome Web Store Publish API 기반 자동 배포
 - Chrome Web Store 출시와 무관한 UI 또는 architecture 재설계
-- background runtime message의 sender 검증([ADR 번호 구멍 0031](adr/README.md#번호-구멍)). manifest에 `externally_connectable`이 없어 웹페이지와 다른 확장은 background로 메시지를 보낼 수 없으므로 출시를 막지 않는다. 출시 후 별도 작업으로 한다.
+- background runtime message의 sender 검증. 웹 page는 manifest에 `externally_connectable`이 없어 연결할 수 없고, 다른 확장의 message는 `runtime.onMessageExternal`로 오는데 background가 그 listener를 등록하지 않으므로 출시를 막지 않았다. 출시 후 [ADR 0050](adr/0050-sender-scoped-runtime-messages.md)으로 구현했다.
 
 Store 심사 준비 중 기능 결함이 발견되면 배포 차단 여부를 판단해 최소 수정만 포함한다. 제품 범위 변경이 필요한 경우 `docs/PRD.md`와 관련 ADR을 먼저 갱신한다.
 

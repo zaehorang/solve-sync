@@ -12,7 +12,7 @@
   - [`stateStore.ts`](../../e2e/ego/stateStore.ts): 상태 파일·승인 파일의 프로세스 간 잠금과 승인 파일 형식. CLI는 [`approve.ts`](../../e2e/ego/approve.ts)(`ego:approve`, 메인 세션 전용)
   - [`submitLogic.ts`](../../e2e/ego/submitLogic.ts): code hash, 예제 대조(`dryRunVerdict`), 예제 상자 정리, 결과 문구 판정, 언어 control 값, 문제 URL. 브라우저 없이 테스트한다
   - [`pageOps.ts`](../../e2e/ego/pageOps.ts): ego `nodejs` 스크립트가 import하는 page 조작 층. 판단은 `submitGate`에 맡기고 page·확장을 읽고 누른다. 채점 제출 버튼과 SWEA 채점 확인은 `submitForGrading`만 누른다
-- 확장 로드, route 가로채기, 확장 page 메시징, Verification Profile, Verification Repository, 자격증명([`support/`](../../e2e/support/))
+- 확장 로드, route 가로채기, 확장 page 메시징, content script world·toolbar popup 메시징, Verification Profile, Verification Repository, 자격증명([`support/`](../../e2e/support/))
 
 ## Common changes
 - 새 Coding Platform 추가 → [`drivers/`](../../e2e/drivers/)에 driver 파일 하나를 만들고 [`drivers/index.ts`](../../e2e/drivers/index.ts)에 한 줄로 등록한다. 등록한 것만 spec이 돈다.
@@ -40,6 +40,8 @@ npm run build && npm run e2e
 - 주의: **제출 앞의 두 guard를 우회하지 않는다.** editor가 넣으려던 code를 실제로 들고 있는지 확인하는 것과, SWEA가 채점 제출 없이 먼저 실행해 예제와 대조하는 것이다. 둘 다 실제로 잘못된 제출을 여러 번 막았다.
 - Why: 제출은 되돌릴 수 없고 SWEA는 횟수 상한이 있다. 이 계층에서 되돌릴 수 없는 것은 제출뿐이라 guard도 거기에만 둔다.
 - 주의: **solution code는 editor DOM, 제출 결과 panel, hydration `<script>` 세 경로로 샌다.** 어느 것도 `<textarea>` 비우기로는 잡히지 않는다. 새 플랫폼을 추가하면 셋을 다시 확인한다. 저장 직전 검사는 마지막 문이지 첫 문이 아니다.
+
+- 주의: background는 message type별로 발신 context를 가린다([ADR 0050](../adr/0050-sender-scoped-runtime-messages.md)). 확장 page(options)에서는 `content:accepted_detected`·`content:toast_action`을 보낼 수 없다. content script 쪽 message가 필요하면 [`support/contentScriptWorld.ts`](../../e2e/support/contentScriptWorld.ts)로 content script의 isolated world에서 보낸다.
 
 - 주의: `e2e/ego/`의 CLI는 `node --import ./e2e/ego/register.mjs <파일>.ts`로 돈다. Node의 type stripping이 확장자 없는 상대 import를 풀지 못해 [`register.mjs`](../../e2e/ego/register.mjs)가 확장자를 붙인다. enum, namespace, parameter property처럼 type stripping이 지우지 못하는 문법을 이 폴더와 import하는 `src/shared` 파일에 쓰면 실행 때 깨진다(typecheck는 통과한다).
 - 주의: run branch 이름(`e2e/run-{생성 시각 ms}-{uuid}`)이 sweep와 삭제의 범위다. `createRunBranch`·`sweepStaleRunBranches`·`deleteRunBranch`는 이 형식만 다루고 나이를 이름의 시각으로 잰다. Playwright 쪽 호출자도 같은 함수를 쓰므로 형식을 바꾸면 둘을 함께 본다. 사람이 만든 `e2e/...` branch를 지우지 않는 것이 이 형식의 목적이다.

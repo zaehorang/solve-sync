@@ -122,6 +122,7 @@ Content script는 문제 페이지에서 Accepted 감지, Coding Platform source
 ## MV3 Service Worker 제약
 - Background service worker는 언제든 suspend될 수 있으므로 진행 상태를 memory에만 두면 안 된다.
 - settings, in-flight lock, processed Sync Deduplication Key, Sync History, Retry Bundle은 `chrome.storage.local`에 저장하고 재시작 후 복구 가능해야 한다.
+- `chrome.storage.local`은 Chrome 기본값으로 content script에도 열려 있다. background가 시작할 때마다 `setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })`를 불러 trusted context(service worker, popup, options)로 제한하고, 적용된 제한은 Chromium이 환경설정에 저장해 service worker 재시작에도 유지된다. API가 없거나 호출이 거부되면 보고만 하고 계속 진행하며, 그때는 Chrome 기본값대로 content script에 열려 있다. 첫 설치·업데이트 직후 제한이 content script보다 먼저 적용된다는 보장은 없다. `chrome.storage.session`은 Chrome 기본값부터 trusted context 전용이다. content script는 storage에 직접 닿지 않고 `settings:read` message로만 설정을 읽는다([ADR 0050](adr/0050-sender-scoped-runtime-messages.md)).
 - service worker wake-up 후 storage를 다시 읽어 현재 요청을 판단한다.
 - 중복 방지는 memory cache가 아니라 storage에 저장된 processed Sync Deduplication Key와 in-flight Sync Deduplication Key를 기준으로 한다.
 
@@ -348,6 +349,23 @@ Runtime message type은 `surface:action_name` 형태의 stable namespaced identi
 
 Content/popup/options로 나가는 message payload에는 GitHub access token, refresh token, device code, Coding Platform cookie나 session token을 포함하지 않는다. GitHub auth secret은 background가 storage에서 직접 읽는다.
 
+### Sender 검증
+
+background listener는 message를 처리하기 전에 발신자를 확인한다([ADR 0050](adr/0050-sender-scoped-runtime-messages.md), 구현 `src/background/runtimeSender.ts`).
+
+- `sender.id`가 이 확장의 id가 아니면 payload를 해석하기 전에 거부한다.
+- 발신자를 context로 나눈다. `sender.url`이 이 확장 origin이면 **extension page**(popup, options), 아니고 `sender.tab.id`가 있으면 **content script**다. 둘 다 아니면 거부한다.
+- message type별 허용 context는 아래 표다. 표에 없는 조합은 거부한다. legacy alias는 정규화한 type으로 본다.
+
+| 허용 context | message type |
+|---|---|
+| content script만 | `content:accepted_detected`, `content:toast_action`, `scaffold:ready` |
+| content script와 extension page | `settings:read` |
+| extension page만 | `settings:write`, `github:auth:*`, `github:installation:open`, `github:repositories:list`, `github:branches:list`, `github:branch:create`, `github:connection:test`, `repository:cleanup`, `sync:retry`, `sync-history:read`, `retry-bundles:read` |
+| 없음 | `sync:status`, `sync-history:updated` (background가 내보내기만 한다) |
+
+거부는 `runtime_sender_rejected` normalized error로 즉시 응답한다. debug message에는 type과 context만 담는다. Options·Popup·Toast는 이 오류를 표시 locale의 문구로 보인다([UI 규칙](UI_GUIDE.md#language--localization)). SWEA MAIN world bridge는 background로 직접 보내지 않고 content script를 거친다. 새 message type을 더하면 `RUNTIME_MESSAGE_SENDER_POLICY`에 행을 더한다.
+
 ## Error Model
 모든 실패는 안정적인 error code로 normalize한다.
 - `setup_required`
@@ -372,6 +390,7 @@ Content/popup/options로 나가는 message payload에는 GitHub access token, re
 - `malformed_index`
 - `network_failed`
 - `extension_state_unavailable`
+- `runtime_sender_rejected`
 
 Coding Platform 전용 source error는 [LeetCode 오류 계약](platforms/LEETCODE.md#오류-계약), [Programmers 오류 계약](platforms/PROGRAMMERS.md#오류-계약)과 [SWEA 오류 계약](platforms/SWEA.md#오류-계약)을 따른다.
 
@@ -408,7 +427,7 @@ flowchart TB
   end
   subgraph B["B · GitHub write — 매 PR · .env 있을 때만"]
     direction LR
-    b1["options page에서<br/>합성 event"] --> b3["background<br/>프로덕션"] --> b4["Verification Repository<br/>실제 commit"] --> b5["GitHub API로<br/>밖에서 확인"]
+    b1["content script world에서<br/>합성 event"] --> b3["background<br/>프로덕션"] --> b4["Verification Repository<br/>실제 commit"] --> b5["GitHub API로<br/>밖에서 확인"]
   end
   subgraph C["C · Contract Check — 주기적 · 사람 · headed"]
     direction LR
@@ -462,5 +481,5 @@ flowchart TB
 - 대상은 Verification Repository로 한정한다. 사용자의 Sync Repository를 쓰지 않는다.
 - token은 Verification Repository 한 곳에만 쓰기 권한을 가진 fine-grained token이며, 유출 시 피해가 그 저장소 안에서 닫힌다.
 - 실행마다 고유 branch를 하네스가 만들고 끝나면 지운다. 동시 실행이 서로를 밟지 않는다. **제품이 branch를 만드는 것이 아니므로 자동 생성 금지 규칙은 그대로다.**
-- 이 계층은 확장 options page에서 runtime message를 보내 orchestration을 태운다. `content:accepted_detected`가 sender를 검사하지 않는 현재 성질에 의존하므로, 나중에 sender 검증을 조이면 이 계층을 함께 고쳐야 한다.
+- 이 계층은 빈 Coding Platform page에 붙은 프로덕션 content script의 isolated world에서 합성 `content:accepted_detected`를 보내 orchestration을 태운다. background가 이 message를 content script에서 온 것만 받기 때문이다([ADR 0050](adr/0050-sender-scoped-runtime-messages.md)). 설정과 Sync History는 options page에서 다룬다.
 - Sealed E2E는 secret 없이 돌아야 한다. 두 계층을 합치지 않는 이유가 이것이다.

@@ -38,6 +38,7 @@ Language preference:
 Implementation rules:
 - 사용자에게 보이는 문자열은 i18n key 기반으로 관리한다.
 - Options, Popup, Toast 안에 영어와 한국어 hard-coded 문구가 섞여 있으면 안 된다.
+- normalized error의 `userMessage`는 영어 한 벌이다. 오류를 보일 때는 `getLocalizedErrorMessage`·`toErrorInlineMessage`(`src/shared/uiModels.ts`)를 거쳐, locale별 문구가 있는 code는 i18n key로 고른다. 지금 locale별 문구가 있는 code는 `runtime_sender_rejected`뿐이고, 나머지 code는 아직 `userMessage`를 그대로 보인다. 새 오류 code를 더하면 i18n key도 함께 더한다.
 - GitHub, LeetCode, Programmers, SWEA, Auto Sync와 programming language 이름은 번역하지 않아도 된다.
 - `document.documentElement.lang`은 실제 표시 locale에 맞춰 `en` 또는 `ko`로 설정한다.
 

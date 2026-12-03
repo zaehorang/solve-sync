@@ -6,6 +6,7 @@ import {
   normalizeError,
   resolveUiLocale,
   t,
+  toErrorInlineMessage,
   type ConnectionStatus,
   type ConnectionStatusCode,
   type I18nKey,
@@ -22,7 +23,7 @@ import {
 } from "../shared";
 import {
   normalizeOptionsExtensionStateError,
-  getOptionsAuthErrorMessage,
+  toAuthErrorInlineMessage,
   getRepositoryFilterState,
   getDefaultBranchSelection,
   getSetupFlowStepStates,
@@ -373,10 +374,7 @@ async function startGitHubAuth(
   } catch (error) {
     const normalized = normalizeError(error);
     state.authorizing = false;
-    state.authMessage = {
-      text: getOptionsAuthErrorMessage(normalized, state.locale),
-      tone: "error"
-    };
+    state.authMessage = toAuthErrorInlineMessage(normalized);
   } finally {
     render(elements, state);
   }
@@ -473,10 +471,7 @@ async function pollGitHubAuth(
     const normalized = normalizeError(error);
     state.pendingAuth = null;
     state.authorizing = false;
-    state.authMessage = {
-      text: getOptionsAuthErrorMessage(normalized, state.locale),
-      tone: "error"
-    };
+    state.authMessage = toAuthErrorInlineMessage(normalized);
   } finally {
     render(elements, state);
   }
@@ -492,10 +487,7 @@ async function disconnectGitHub(
   });
 
   if (!response.ok) {
-    state.authMessage = {
-      text: getOptionsAuthErrorMessage(response.error, state.locale),
-      tone: "error"
-    };
+    state.authMessage = toAuthErrorInlineMessage(response.error);
     render(elements, state);
     return;
   }
@@ -519,10 +511,7 @@ async function openGitHubAppInstallation(
   });
 
   if (!response.ok) {
-    state.authMessage = {
-      text: getOptionsAuthErrorMessage(response.error, state.locale),
-      tone: "error"
-    };
+    state.authMessage = toAuthErrorInlineMessage(response.error);
     render(elements, state);
   }
 }
@@ -617,10 +606,7 @@ async function loadRepositories(
       mapConnectionErrorCode(normalized.code),
       normalized
     );
-    state.repositoryMessage = {
-      text: normalized.userMessage,
-      tone: "error"
-    };
+    state.repositoryMessage = toErrorInlineMessage(normalized);
     await saveSettings({
       uiLanguage: state.uiLanguage,
       connectionStatus: state.connectionStatus
@@ -688,10 +674,7 @@ async function loadBranches(
       mapConnectionErrorCode(normalized.code),
       normalized
     );
-    state.branchMessage = {
-      text: normalized.userMessage,
-      tone: "error"
-    };
+    state.branchMessage = toErrorInlineMessage(normalized);
     await saveSettings({
       uiLanguage: state.uiLanguage,
       connectionStatus: state.connectionStatus
@@ -777,10 +760,7 @@ async function createBranch(
       mapConnectionErrorCode(normalized.code),
       normalized
     );
-    state.createBranchMessage = {
-      text: normalized.userMessage,
-      tone: "error"
-    };
+    state.createBranchMessage = toErrorInlineMessage(normalized);
     await saveSettings({
       uiLanguage: state.uiLanguage,
       connectionStatus: state.connectionStatus
@@ -904,10 +884,7 @@ async function saveSettingsFromForm(
     state.saveMessage =
       normalized.code === "extension_state_unavailable"
         ? localizedExtensionStateUnavailableMessage()
-        : {
-            text: normalized.userMessage,
-            tone: "error"
-          };
+        : toErrorInlineMessage(normalized);
   } finally {
     state.savingSettings = false;
     render(elements, state);

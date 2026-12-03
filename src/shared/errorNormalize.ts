@@ -111,6 +111,10 @@ const ERROR_DESCRIPTORS = {
   extension_state_unavailable: {
     userMessage: "Could not read extension settings. Reload the extension or reopen Options.",
     retryable: false
+  },
+  runtime_sender_rejected: {
+    userMessage: "This extension request came from a page that is not allowed to send it.",
+    retryable: false
   }
 } as const satisfies Record<
   NormalizedErrorCode,

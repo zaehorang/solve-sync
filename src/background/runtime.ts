@@ -14,6 +14,7 @@ import {
   getGitHubAppInstallationUrl
 } from "../shared/githubAppConfig";
 import { createDefaultExtensionStorage, type ExtensionStorage } from "./storage";
+import { authorizeRuntimeMessageType, classifyRuntimeSender } from "./runtimeSender";
 import { createGitHubClient, type GitHubClient } from "./client/github";
 import {
   createGitHubAuthManager,
@@ -74,10 +75,38 @@ export function registerBackgroundRuntime(options: BackgroundRuntimeOptions = {}
     });
 
   chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
+    // 발신자를 먼저 본다. 이 확장이 아닌 발신자의 payload는 해석하지 않는다(ADR 0050).
+    const senderContext = classifyRuntimeSender(sender, chrome.runtime.id);
+
+    if (senderContext === null) {
+      sendResponse(
+        failure(
+          explicitError(
+            "runtime_sender_rejected",
+            "Runtime message sender is not a page or content script of this extension."
+          )
+        )
+      );
+      return false;
+    }
+
     const message = normalizeRuntimeMessage(rawMessage);
 
     if (message === null) {
       sendResponse(failure(explicitError("github_commit_failed", "Invalid runtime message.")));
+      return false;
+    }
+
+    if (!authorizeRuntimeMessageType(message.type, senderContext)) {
+      // debug message에는 type과 context만 남긴다. payload에는 solution code가 있을 수 있다.
+      sendResponse(
+        failure(
+          explicitError(
+            "runtime_sender_rejected",
+            `Runtime message ${message.type} is not accepted from ${senderContext}.`
+          )
+        )
+      );
       return false;
     }
 

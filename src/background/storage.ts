@@ -529,6 +529,36 @@ export function createExtensionStorage(area: StorageAreaAdapter): ExtensionStora
   };
 }
 
+/** access level을 바꿀 수 있는 storage area. Chrome 버전에 따라 method가 없을 수 있다. */
+export interface AccessLevelStorageArea {
+  setAccessLevel?(options: { accessLevel: "TRUSTED_CONTEXTS" }): Promise<void>;
+}
+
+/** storage area를 trusted context(확장 page와 service worker)로 제한한다(ADR 0050).
+ *
+ * Chrome은 `chrome.storage.local`을 기본으로 content script에도 연다. 제한하지 않으면
+ * content script를 장악한 쪽이 GitHub token을 읽고 설정을 바꿀 수 있다.
+ * 실패해도 throw하지 않는다. storage 제한은 sender 검증 위에 얹는 방어라서, 실패로
+ * background 전체가 멈추면 정상 sync까지 잃는다. 대신 실패를 보고하고 `false`를 돌려준다. */
+export async function restrictStorageToTrustedContexts(
+  area: AccessLevelStorageArea,
+  report: (message: string, error: unknown) => void = (message, error) =>
+    console.error(message, error)
+): Promise<boolean> {
+  if (typeof area.setAccessLevel !== "function") {
+    report("chrome.storage access level cannot be restricted in this browser.", null);
+    return false;
+  }
+
+  try {
+    await area.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+    return true;
+  } catch (error) {
+    report("Could not restrict chrome.storage to trusted contexts.", error);
+    return false;
+  }
+}
+
 export function createDefaultExtensionStorage(): ExtensionStorage {
   if (typeof chrome === "undefined" || chrome.storage?.local === undefined) {
     throw new Error("chrome.storage.local is unavailable.");
