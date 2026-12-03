@@ -259,6 +259,8 @@ export interface ConsumeInput {
   readonly extension: ExtensionObservation;
   /** SWEA만: 지금 page의 `제출횟수 N/99`. */
   readonly sweaCount: { readonly used: number; readonly max: number } | null;
+  /** SWEA만: 누르기 직전 editor가 렌더한 `.CodeMirror-line` 수. 제출 기록에 그대로 남긴다. */
+  readonly renderedLines?: number | null;
   readonly approval: Approval | null;
   readonly now: Date;
 }
@@ -338,6 +340,7 @@ export function consumeTicket(
     ticketId: ticket.id,
     codeHash: ticket.codeHash,
     lines: ticket.lines,
+    ...(input.renderedLines === undefined ? {} : { renderedLines: input.renderedLines }),
     submittedAt: input.now.toISOString()
   };
   const approvalSubmission: ApprovalSubmission = { ...submission, runId: state.runId, problemId };

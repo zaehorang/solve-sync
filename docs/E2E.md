@@ -191,6 +191,13 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 - Solution File에 이번 실행의 nonce가 있다.
 - 최신 Solution File의 내용 hash가 제출 직전 editor를 되읽은 code의 hash와 같다(6). 줄 수도 비교한다. LeetCode는 code가 background의 GraphQL 조회에서 와서 풀사이클도 줄 수를 단언하지 않았으므로 줄 수만 값을 남기고 판정은 깨지 않는다(`~`로 표시). hash는 모든 플랫폼에서 단언한다. 첫 LeetCode 실행에서 정상 제출이 hash로 실패하면 그 원인(정규화 밖의 차이)을 이 절에 적는다.
 
+SWEA의 기준 문제 Python 단계(`accepted-primary`·`accepted-repeat`, [`stages.ts`](../e2e/ego/stages.ts)의 `SWEA_OFFSCREEN_STAGES`)에서는 화면 밖 줄도 판정한다. `submitForGrading`이 누르기 직전 editor가 렌더한 `.CodeMirror-line` 수(첫 `.CodeMirror` host 안)를 넣은 줄 수와 함께 제출 기록에 남기고, judge가 그 기록으로 다음 둘을 본다.
+
+- 렌더 줄 수가 1 이상이고 넣은 줄 수보다 적다. 기록이 없거나(제출 스크립트로 누르지 않은 단계 포함) 0이면 실패다. 전부 렌더됐으면 "화면 밖 줄이 없다"를 사유로 실패하고, `submitForGrading`도 그 상태에서는 허가를 쓰지 않고 누르지 않는다.
+- commit된 Solution File의 줄 수가 제출 기록의 넣은 줄 수와 같다.
+
+Java·C++·이동 문제의 풀이는 실행마다 짧게 쓰므로 렌더 줄 수를 기록만 하고 판정하지 않는다.
+
 예상 밖 commit message는 원문이 아니라 형식과 길이·hash로만 출력한다.
 
 ### 승인과 순차

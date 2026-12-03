@@ -7,7 +7,7 @@
 - 캡처 도구([`capture/`](../../e2e/capture/)) — 플랫폼별 제출 driver, recorder, redaction
 - 실제 page에서 캡처한 sanitized DOM fixture와 검증용 풀이([`fixtures/`](../../e2e/fixtures/))
 - ego QA 도구([`ego/`](../../e2e/ego/)) — 빌드 복사, 사전 확인, 제출 허가, 사후 판정 CLI와 ego 제출 스크립트. Playwright가 아니라 Node로 돈다. 판정 기댓값 표의 정본이다. 결정은 [ADR 0048](../adr/0048-ego-qa-for-live-submission-verification.md), 절차는 `/ego-qa` skill
-  - [`stages.ts`](../../e2e/ego/stages.ts): 단계 순서, 단계별 언어·문제·기대 결과(`STAGE_PLAN`), 기준·이동 문제(`EGO_PROBLEMS`), 채점 제출 상한(`SUBMIT_CAP`)의 정본
+  - [`stages.ts`](../../e2e/ego/stages.ts): 단계 순서, 단계별 언어·문제·기대 결과(`STAGE_PLAN`), 기준·이동 문제(`EGO_PROBLEMS`), 채점 제출 상한(`SUBMIT_CAP`), SWEA 화면 밖 줄을 단언하는 단계(`SWEA_OFFSCREEN_STAGES`)의 정본
   - [`submitGate.ts`](../../e2e/ego/submitGate.ts): 제출 허가의 발급·소비 규칙. 상한(run과 승인)·순서·judge 통과·`run`/`wrong` 관찰·확장 설정을 강제하는 유일한 곳이다. CLI는 [`ticket.ts`](../../e2e/ego/ticket.ts)(`ego:ticket`). 결정은 [ADR 0049](../adr/0049-ego-qa-submissions-through-approval-and-ticket.md)
   - [`stateStore.ts`](../../e2e/ego/stateStore.ts): 상태 파일·승인 파일의 프로세스 간 잠금과 승인 파일 형식. CLI는 [`approve.ts`](../../e2e/ego/approve.ts)(`ego:approve`, 메인 세션 전용)
   - [`submitLogic.ts`](../../e2e/ego/submitLogic.ts): code hash, 예제 대조(`dryRunVerdict`), 예제 상자 정리, 결과 문구 판정, 언어 control 값, 문제 URL. 브라우저 없이 테스트한다

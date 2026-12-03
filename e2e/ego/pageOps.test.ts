@@ -52,6 +52,8 @@ class FakePage implements EgoPage {
   marked = new Map<string, number>();
   rateLimit = { fresh: false, running: false };
   textarea: string | null = null;
+  /** SWEA editor가 DOM에 그린 `.CodeMirror-line` 수. `null`이면 editor host가 없다. */
+  renderedLines: number | null = 1;
   verdictText: string | null = null;
   /** 설정하면 `leetcodeVerdictTexts`가 이 목록을 그대로 돌려준다(여러 h3 후보). */
   verdictTexts: string[] | null = null;
@@ -171,6 +173,8 @@ class FakePage implements EgoPage {
         return this.rateLimit;
       case "programmersTextarea":
         return this.textarea;
+      case "renderedLines":
+        return this.renderedLines;
       case "leetcodeVerdictTexts":
         return this.verdictTexts ?? (this.verdictText === null ? [] : [this.verdictText]);
       case "toast":
@@ -436,6 +440,45 @@ describe("submitForGrading", () => {
     ]);
     expect(receipt.dryRun).toEqual({ matches: true });
     expect(page.codeAtSubmit).toEqual([CODE]);
+  });
+
+  it("SWEA는 누르기 전에 제출 직전 렌더 줄 수를 넣은 줄 수와 함께 제출 기록에 남긴다", async () => {
+    const { runId, grant } = seed("swea");
+    const page = new FakePage("swea", { code: CODE, language: "Y", url: SWEA_URL }, read(runId));
+
+    page.sweaOutput = { errors: [], printed: ["#1 3"] };
+    page.renderedLines = 2;
+
+    const receipt = await submitForGrading(page, new FakeExt(), grant);
+
+    expect(page.stateAtSubmit[0]?.submissions?.[0]).toMatchObject({ lines: 3, renderedLines: 2 });
+    expect(receipt).toMatchObject({ lines: 3, renderedLines: 2 });
+  });
+
+  it("SWEA 기준 Python 단계에서 전부 렌더됐거나 렌더 줄 수를 읽지 못하면 허가를 쓰지 않고 누르지 않는다", async () => {
+    for (const rendered of [3, 0, null]) {
+      const { runId, grant } = seed("swea");
+      const page = new FakePage("swea", { code: CODE, language: "Y", url: SWEA_URL }, read(runId));
+
+      page.sweaOutput = { errors: [], printed: ["#1 3"] };
+      page.renderedLines = rendered;
+
+      await expect(submitForGrading(page, new FakeExt(), grant)).rejects.toThrow("제출하지 않는다");
+      expect(page.codeAtSubmit).toEqual([]);
+      expect(readRunState(paths.stateDir, runId).ticket?.id).toBe("t1");
+    }
+  });
+
+  it("SWEA가 아니면 렌더 줄 수를 기록하지 않는다", async () => {
+    const { runId, grant } = seed("programmers");
+    const page = new FakePage("programmers", { code: CODE, language: "python3", url: PG_URL }, read(runId));
+
+    page.textarea = CODE;
+
+    const receipt = await submitForGrading(page, new FakeExt(), grant);
+
+    expect(page.stateAtSubmit[0]?.submissions?.[0]).not.toHaveProperty("renderedLines");
+    expect(receipt.renderedLines).toBeNull();
   });
 
   it("SWEA 제출횟수가 승인 당시 값 + 승인의 제출 수와 다르면 누르지 않는다", async () => {

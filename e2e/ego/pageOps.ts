@@ -28,7 +28,7 @@ import { join } from "node:path";
 
 import type { CodingPlatform } from "../../src/shared/types";
 import { readRunState, type ExtensionObservation, type RunState, type StageObservation } from "./runState";
-import { EGO_PROBLEMS, STAGE_PLAN, type ProblemRole, type Stage } from "./stages";
+import { EGO_PROBLEMS, STAGE_PLAN, SWEA_OFFSCREEN_STAGES, type ProblemRole, type Stage } from "./stages";
 import { defaultPaths, updateRunAndApproval, updateRunState, type StorePaths } from "./stateStore";
 import { consumeTicket, judgeArgs, recordObservation, settingsProblem, type ExtensionSettings } from "./submitGate";
 import {
@@ -45,6 +45,7 @@ import {
   leetcodeSubmissionId,
   lineCount,
   normalizeOutput,
+  offscreenLinesProblem,
   answerShape,
   pageMatcher,
   parseSubmitCount,
@@ -111,6 +112,7 @@ export type PageOp =
       readonly popup?: { readonly kind: string; readonly rules: readonly PopupRule[] };
     }
   | { readonly op: "sweaContestProbId" }
+  | { readonly op: "renderedLines" }
   | { readonly op: "markModalTitle" }
   | { readonly op: "markLeetcodeResult" }
   | { readonly op: "guardResult" }
@@ -347,6 +349,13 @@ export function pageScript(arg: PageOp): unknown {
     }
     case "exists":
       return doc.querySelector(arg.selector) !== null;
+    case "renderedLines": {
+      // CodeMirror는 화면에 보이는 줄(과 약간의 여유)만 DOM에 그린다. 첫 editor host 안만 센다(`codeMirror()`와 같은 host).
+      // 2026-08-26 풀사이클은 document 전체의 `.CodeMirror-line`을 셌고 123줄 중 29줄이었다.
+      const host = doc.querySelector(".CodeMirror");
+
+      return host === null ? null : host.querySelectorAll(".CodeMirror-line").length;
+    }
     case "sweaContestProbId":
       // SWEA 풀이 page의 문제 식별자는 이 hidden input에만 있다(docs/platforms/SWEA.md).
       return (doc.querySelector("input#contestProbId") as HTMLInputElement | null)?.value ?? null;
@@ -617,6 +626,11 @@ export async function openProblem(page: EgoPage, platform: CodingPlatform, role:
   };
 }
 
+/** SWEA editor가 지금 DOM에 렌더한 줄 수. editor host가 없으면 `null`. 원문은 읽지 않는다. */
+export async function readRenderedLines(page: EgoPage): Promise<number | null> {
+  return run<number | null>(page, { op: "renderedLines" });
+}
+
 export async function readSubmitCount(page: EgoPage): Promise<{ used: number; max: number } | null> {
   return parseSubmitCount(await run<string>(page, { op: "bodyText" }));
 }
@@ -814,6 +828,8 @@ export interface SubmitReceipt {
   /** 승인 전체에서 몇 번째 채점 제출인가. */
   readonly approvalSubmissionNumber: number;
   readonly lines: number;
+  /** SWEA만: 누르기 직전 editor가 렌더한 `.CodeMirror-line` 수. 다른 플랫폼은 `null`. */
+  readonly renderedLines: number | null;
   readonly codeHash: string;
   /** `npm run -s ego:judge -- <이 값>`. */
   readonly judgeArgs: string;
@@ -850,7 +866,8 @@ const SWEA_CONFIRM_CSS = '.popup_layer.show[data-ego-popup="submit-confirm"] .bt
 /** 채점 제출 한 단계: 확인 → 허가 소비 → guard click → 결과 대기 → 관찰 기록 → 결과 닫기.
  *
  * 누르기 전에 다시 본다: 확장 설정(지금 다시 읽은 값), 같은 확장·TaskSpace, 문제 page, 언어, editor hash,
- * Programmers `textarea#code`, SWEA는 dry-run(시작 전에 editor hash를 먼저 본다)과 제출횟수. 하나라도
+ * Programmers `textarea#code`, SWEA는 dry-run(시작 전에 editor hash를 먼저 본다)과 제출횟수, 기준 Python 단계의
+ * 화면 밖 줄(렌더 줄 수 < 넣은 줄 수, `SWEA_OFFSCREEN_STAGES`). 하나라도
  * 어긋나면 누르지 않고 throw한다. 소비는 잠금 안에서 상태 파일을 다시 읽어 한 번만 성공한다. 소비 기록은
  * 누르기 **전에** 상태 파일과 승인 파일에 쓴다 — 누른 뒤 죽어도 제출 수에 센다.
  *
@@ -921,6 +938,18 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
     throw new Error("제출하지 않는다: editor가 허가한 code가 아니다.");
   }
 
+  // SWEA 화면 밖 줄: 누르기 직전 렌더 줄 수를 제출 기록에 남긴다. 기준 Python 단계에서 화면 밖 줄이 없으면
+  // judge가 실패할 제출이라 허가를 쓰지 않고 멈춘다(SWEA는 횟수 상한이 있다).
+  const renderedLines = platform === "swea" ? await readRenderedLines(page) : null;
+
+  if (platform === "swea" && SWEA_OFFSCREEN_STAGES.includes(ticket.stage)) {
+    const problem = offscreenLinesProblem(renderedLines, ticket.lines);
+
+    if (problem !== null) {
+      throw new Error(`제출하지 않는다: ${problem}`);
+    }
+  }
+
   if (platform === "programmers") {
     // CodeMirror `setValue` 뒤 `textarea#code`는 바로 따라오지 않고 `코드 실행`을 누르면 맞춰진다(2026-11-30 실측).
     // 확장은 textarea를 읽으므로, 그것이 허가한 code가 아니면 누르지 않는다.
@@ -956,6 +985,7 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
       pageSpaceId: page.spaceId ?? null,
       extension,
       sweaCount,
+      ...(platform === "swea" ? { renderedLines } : {}),
       approval,
       now: new Date()
     });
@@ -1041,6 +1071,7 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
     submissionNumber: consumed.state.submissions?.length ?? 0,
     approvalSubmissionNumber: consumed.approval.submissions.length,
     lines: consumed.submission.lines,
+    renderedLines: consumed.submission.renderedLines ?? null,
     codeHash: consumed.submission.codeHash,
     judgeArgs: judgeArgs(after, ticket.stage).join(" "),
     verdict,

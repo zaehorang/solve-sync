@@ -153,7 +153,7 @@ function attachCodeMirror(): void {
 /** SWEA 풀이 page 뼈대(`docs/platforms/SWEA.md`, A2 조작 기록). */
 function buildSwea(): void {
   document.body.innerHTML = `
-    <div class="CodeMirror"></div>
+    <div class="CodeMirror"><div class="CodeMirror-code"><pre class="CodeMirror-line"></pre><pre class="CodeMirror-line"></pre></div></div>
     <select id="sel_lang"><option value="Y">Python</option><option value="J">Java</option></select>
     <input id="contestProbId" value="AV134DPqAA8CFAYh">
     <textarea id="scs_input"></textarea><ul id="scs_output"></ul>
@@ -546,6 +546,15 @@ describe("pageScript 자체", () => {
 
     expect(graded).toEqual([CODE]);
     expect(receipt.verdict).toBe("accepted");
+  });
+
+  it("SWEA 렌더 줄 수는 첫 editor host 안의 .CodeMirror-line만 센다", () => {
+    buildSwea();
+    document.body.insertAdjacentHTML("beforeend", '<div class="other"><pre class="CodeMirror-line"></pre></div>');
+    expect(pageScript({ op: "renderedLines" })).toBe(2);
+
+    document.body.innerHTML = "";
+    expect(pageScript({ op: "renderedLines" })).toBeNull();
   });
 
   it("guard는 runtime에 이벤트 listener를 남기지 않는다", () => {
