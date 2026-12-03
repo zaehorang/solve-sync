@@ -8,11 +8,12 @@ Entrypoint: [`index.ts`](../../src/background/index.ts)가 `vite.config.ts`의 `
 - sync orchestration, Coding Platform source resolver와 storage-backed deduplication lock
 - settings, GitHub auth, Retry Bundle과 Sync History persistence
 - `client/` 아래의 GitHub Git Data API와 LeetCode GraphQL 경계
-- content, options와 popup이 사용하는 runtime message 처리
+- content, options와 popup이 사용하는 runtime message 처리와 발신 context 검증([`runtimeSender.ts`](../../src/background/runtimeSender.ts))
 
 ## Common changes
 - sync 순서 변경 → [`sync.ts`](../../src/background/sync.ts)와 [`sync.test.ts`](../../src/background/sync.test.ts)를 먼저 바꾸고 commit 성공·실패별 storage 기록을 검증한다.
 - runtime/storage 계약 변경 → [`runtime.ts`](../../src/background/runtime.ts), [`storage.ts`](../../src/background/storage.ts)와 `src/shared` 계약을 함께 갱신한다.
+- runtime message type 추가 → [`runtimeSender.ts`](../../src/background/runtimeSender.ts)의 `RUNTIME_MESSAGE_SENDER_POLICY`에 실제 발신 context만 허용하는 행을 더하고 [`runtimeSender.test.ts`](../../src/background/runtimeSender.test.ts)의 분류 목록을 맞춘다. 허용표의 정본은 [ADR 0050](../adr/0050-sender-scoped-runtime-messages.md)과 ARCHITECTURE의 Sender 검증 절이다.
 - 외부 API 변경 → [`client/github.ts`](../../src/background/client/github.ts) 또는 [`client/leetcode.ts`](../../src/background/client/leetcode.ts) 안에서 흡수하고 normalized error를 검증한다.
 
 ```bash

@@ -1,12 +1,13 @@
 /** GitHub write 계층.
  *
- * 확장 options page에서 `content:accepted_detected`를 보내 orchestration 전
- * 구간을 태우고, **Verification Repository에 실제로 생긴 commit을 밖에서**
- * 확인한다. 플랫폼 page도 content script도 쓰지 않으므로 여기서 실패하면
- * 원인은 GitHub 쪽 경로 하나로 좁혀진다.
+ * 합성 `content:accepted_detected`를 보내 orchestration 전 구간을 태우고,
+ * **Verification Repository에 실제로 생긴 commit을 밖에서** 확인한다.
+ * 플랫폼 DOM과 Accepted 감지는 쓰지 않으므로 여기서 실패하면 원인은 GitHub
+ * 쪽 경로 하나로 좁혀진다.
  *
- * `content:accepted_detected`는 sender가 content script인지 검사하지 않는다.
- * 이 계층은 그 느슨함에 의존한다. sender 검증을 조이면 함께 고쳐야 한다.
+ * background는 `content:accepted_detected`를 content script에서 온 것만 받는다
+ * (ADR 0050). 그래서 합성 event는 빈 Coding Platform page에 붙은 프로덕션
+ * content script의 world에서 보낸다. 설정과 Sync History는 options page가 다룬다.
  *
  * secret이 없으면 통째로 건너뛴다. fork PR에서 자동으로 그렇게 된다.
  */
@@ -15,6 +16,7 @@ import { expect, test } from "@playwright/test";
 import { getPlatformPolicy } from "../src/shared/platformPolicy";
 import type { SyncHistoryEntry } from "../src/shared/types";
 import { DRIVERS } from "./drivers";
+import { openContentScriptWorld } from "./support/contentScriptWorld";
 import { loadExtension } from "./support/extension";
 import {
   openExtensionPage,
@@ -88,10 +90,22 @@ test.describe("GitHub write 계층", () => {
           throw new Error("합성 payload가 없는 드라이버는 여기 오지 않는다.");
         }
 
-        const outcome = await requireRuntimeData<AcceptedSyncOutcome>(page, {
+        const contentScript = await openContentScriptWorld(
+          extension,
+          driver.fixture().url
+        );
+        const response = await contentScript.send<AcceptedSyncOutcome>({
           type: "content:accepted_detected",
           payload
         });
+
+        if (!response.ok) {
+          throw new Error(
+            `content:accepted_detected가 실패했다: ${JSON.stringify(response.error)}`
+          );
+        }
+
+        const outcome = response.data;
 
         // 프로필이 실행마다 새로 만들어지므로 processed Sync Deduplication
         // Key가 비어 있다. 여기서 duplicate가 나오면 그 전제가 깨진 것이다.

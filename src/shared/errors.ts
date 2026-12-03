@@ -24,7 +24,8 @@ export const NORMALIZED_ERROR_CODES = [
   "github_conflict_failed",
   "malformed_index",
   "network_failed",
-  "extension_state_unavailable"
+  "extension_state_unavailable",
+  "runtime_sender_rejected"
 ] as const;
 
 export type NormalizedErrorCode = (typeof NORMALIZED_ERROR_CODES)[number];

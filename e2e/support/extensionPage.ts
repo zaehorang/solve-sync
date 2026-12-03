@@ -4,10 +4,10 @@
  * `onMessage`로 돌아오지 않는다. 그래서 `runtime.ts`의 리스너를 태우려면
  * 확장의 다른 context가 필요하고, options page가 그 context다.
  *
- * `content:accepted_detected`는 sender가 content script인지 검사하지 않는다.
- * `externally_connectable`이 없어 외부 web page는 못 보내지만 같은 확장의 어느
- * context든 보낼 수 있고, **GitHub write 계층은 그 느슨함에 의존한다.**
- * 나중에 sender 검증을 조이면 이 support도 함께 고쳐야 한다.
+ * background는 message type별로 발신 context를 가린다(ADR 0050). 여기서 보낸
+ * message는 extension page에서 온 것이므로 `content:accepted_detected` 같은
+ * content script 전용 message는 거부된다. 그런 message는
+ * `contentScriptWorld.ts`로 보낸다.
  */
 import type { BrowserContext, Page } from "@playwright/test";
 

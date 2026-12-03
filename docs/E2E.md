@@ -16,7 +16,7 @@ e2e/
 ├── drivers/     # Platform E2E Driver. 플랫폼별 fixture, 기준 문제, 제출 조작
 ├── ego/         # ego QA 도구. 빌드 복사, 사전 확인, 사후 판정(Node CLI)
 ├── fixtures/    # 실제 page에서 캡처한 sanitized DOM과 검증용 풀이
-└── support/     # 확장 로드, route 가로채기, 확장 page 메시징,
+└── support/     # 확장 로드, route 가로채기, 확장 page·content script world 메시징,
                  # Verification Profile, Verification Repository, 자격증명
 ```
 
@@ -247,7 +247,7 @@ npm run e2e:contract
 
 ## GitHub write 계층
 
-확장 options page에서 `content:accepted_detected`를 보내 **플랫폼 page 없이** orchestration 전 구간을 태우고, Verification Repository에 실제로 생긴 commit을 GitHub API로 밖에서 확인한다. 여기서 실패하면 원인이 GitHub 경로 하나로 좁혀진다.
+빈 Coding Platform page에 붙은 프로덕션 content script의 world에서 합성 `content:accepted_detected`를 보내 **플랫폼 DOM과 Accepted 감지 없이** orchestration 전 구간을 태우고, Verification Repository에 실제로 생긴 commit을 GitHub API로 밖에서 확인한다. 여기서 실패하면 원인이 GitHub 경로 하나로 좁혀진다.
 
 설정은 캡처용 자격증명과 같은 자리, `.env`에 둔다. `playwright.config.ts`가 읽고 견본은 [`.env.example`](../.env.example)에 있다. **`.env`는 worktree 안에 있어야 한다** — 주 디렉터리에 두면 조용히 무시된다.
 
@@ -264,7 +264,7 @@ E2E_GITHUB_TOKEN=...
 
 ### 두 가지 전제에 기대고 있다
 
-`content:accepted_detected`는 **sender가 content script인지 검사하지 않는다.** `externally_connectable`이 없어 외부 web page는 못 보내지만 같은 확장의 어느 context든 보낼 수 있다. 나중에 sender 검증을 조이면 이 계층도 함께 고쳐야 한다.
+background는 `content:accepted_detected`를 **content script에서 온 것만 받는다**([ADR 0050](adr/0050-sender-scoped-runtime-messages.md)). options page에서 보내면 `runtime_sender_rejected`로 거부된다. 그래서 이 계층은 실제 도메인 URL을 빈 page로 가로채 content script가 붙게 한 뒤, CDP `Runtime`이 알려주는 그 content script의 isolated world에서 `chrome.runtime.sendMessage`를 부른다([`support/contentScriptWorld.ts`](../e2e/support/contentScriptWorld.ts)). 그 page 요청 하나만 가로챈다. `servePage`처럼 나머지를 막으면 service worker의 GitHub 요청까지 막힐 수 있다. 실제 Chrome이 붙이는 sender로 분류가 맞는지는 secret 없이 도는 [`sender.spec.ts`](../e2e/sender.spec.ts)가 본다.
 
 auth session은 `chrome.storage.local`에 직접 심는다. `BackgroundRuntimeOptions.authManager` 주입은 프로덕션이 아닌 번들을 로드하게 되어 이 계층의 전제를 깨기 때문이다. 대가는 **storage schema가 바뀌면 하네스가 조용히 어긋난다**는 것이고, [`auth-seed.spec.ts`](../e2e/auth-seed.spec.ts)가 제품 parser로 그것을 막는다. secret 없이 돈다.
 

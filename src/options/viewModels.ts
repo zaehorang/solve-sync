@@ -312,6 +312,7 @@ export function mapConnectionErrorCode(
     case "network_failed":
       return "network_failed";
     case "extension_state_unavailable":
+    case "runtime_sender_rejected":
       return "not_tested";
     case "setup_required":
     case "auto_sync_disabled":

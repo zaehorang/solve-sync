@@ -242,11 +242,7 @@ describe("background runtime", () => {
           detectedAt: "2026-01-01T00:00:00.000Z"
         }
       },
-      {
-        tab: {
-          id: 123
-        } as chrome.tabs.Tab
-      }
+      contentScriptSender(123, "https://leetcode.com/problems/two-sum/")
     );
     await dispatchMessage(
       chromeMock.listener,
@@ -263,11 +259,7 @@ describe("background runtime", () => {
           detectedAt: "2026-01-01T00:00:00.000Z"
         }
       },
-      {
-        tab: {
-          id: 456
-        } as chrome.tabs.Tab
-      }
+      contentScriptSender(456, "https://school.programmers.co.kr/learn/courses/30/lessons/120804")
     );
     await dispatchMessage(chromeMock.listener, {
       type: "sync:retry",
@@ -389,11 +381,7 @@ describe("background runtime", () => {
           retryBundleId: "retry-1"
         }
       },
-      {
-        tab: {
-          id: 789
-        } as chrome.tabs.Tab
-      }
+      contentScriptSender(789, "https://leetcode.com/problems/two-sum/")
     );
 
     expect(orchestrator.handleRetry).toHaveBeenCalledWith("retry-1", {
@@ -415,15 +403,21 @@ describe("background runtime", () => {
       }
     });
 
-    await dispatchMessage(chromeMock.listener, {
-      type: "content:toast_action",
-      payload: {
-        action: "retry",
-        syncHistoryEntryId: "record-1",
-        retryBundleId: null
-      }
-    });
+    const response = await dispatchMessage(
+      chromeMock.listener,
+      {
+        type: "content:toast_action",
+        payload: {
+          action: "retry",
+          syncHistoryEntryId: "record-1",
+          retryBundleId: null
+        }
+      },
+      contentScriptSender(789, "https://leetcode.com/problems/two-sum/")
+    );
 
+    // sender 거부로 통과하지 않도록 응답이 성공인지 함께 본다.
+    expect(response).toMatchObject({ ok: true, data: null });
     expect(orchestrator.handleRetry).not.toHaveBeenCalled();
   });
 
@@ -497,6 +491,175 @@ describe("background runtime", () => {
   });
 });
 
+describe("background runtime sender check", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function registerWithSpies() {
+    const chromeMock = installChromeRuntimeMock();
+    const storage = createExtensionStorage(createMemoryStorageArea());
+    const orchestrator = makeOrchestrator();
+
+    registerBackgroundRuntime({
+      storage,
+      orchestrator,
+      githubClientFactory: () => {
+        throw new Error("GitHub client should not be created.");
+      }
+    });
+
+    return { chromeMock, storage, orchestrator };
+  }
+
+  const LEETCODE_ACCEPTED = {
+    type: "content:accepted_detected",
+    payload: {
+      codingPlatform: "leetcode",
+      titleSlug: "two-sum",
+      pageUrl: "https://leetcode.com/problems/two-sum/",
+      detectedAt: "2026-01-01T00:00:00.000Z"
+    }
+  };
+
+  it("rejects a settings write from a content script without saving", async () => {
+    const { chromeMock, storage } = registerWithSpies();
+
+    const response = await dispatchMessage(
+      chromeMock.listener,
+      {
+        type: "settings:write",
+        payload: { update: { autoSyncEnabled: true } }
+      },
+      contentScriptSender(7, "https://leetcode.com/problems/two-sum/")
+    );
+
+    expect(response).toMatchObject({
+      ok: false,
+      error: { code: "runtime_sender_rejected", retryable: false }
+    });
+    expect((await storage.getSettings()).autoSyncEnabled).toBe(false);
+  });
+
+  it("rejects GitHub write operations from a content script before creating a client", async () => {
+    const { chromeMock, orchestrator } = registerWithSpies();
+    const sender = contentScriptSender(7, "https://leetcode.com/problems/two-sum/");
+
+    for (const message of [
+      { type: "github:auth:start" },
+      { type: "github:auth:disconnect" },
+      {
+        type: "github:branch:create",
+        payload: {
+          repository: { owner: "octo", name: "algorithms", fullName: "octo/algorithms" },
+          branchName: "solve-sync"
+        }
+      },
+      {
+        type: "repository:cleanup",
+        payload: {
+          repository: { owner: "octo", name: "algorithms", fullName: "octo/algorithms" },
+          branch: { name: "main", sha: "sha", protected: false }
+        }
+      },
+      { type: "sync:retry", payload: { retryBundleId: "retry-1" } }
+    ]) {
+      expect(await dispatchMessage(chromeMock.listener, message, sender)).toMatchObject({
+        ok: false,
+        error: { code: "runtime_sender_rejected" }
+      });
+    }
+
+    expect(orchestrator.cleanupRepository).not.toHaveBeenCalled();
+    expect(orchestrator.handleRetry).not.toHaveBeenCalled();
+  });
+
+  it("rejects an Accepted event that does not come from a content script", async () => {
+    const { chromeMock, orchestrator } = registerWithSpies();
+
+    const fromOptions = await dispatchMessage(chromeMock.listener, LEETCODE_ACCEPTED);
+    const fromPopup = await dispatchMessage(chromeMock.listener, LEETCODE_ACCEPTED, {
+      id: EXTENSION_ID,
+      url: `chrome-extension://${EXTENSION_ID}/popup/index.html`
+    });
+
+    for (const response of [fromOptions, fromPopup]) {
+      expect(response).toMatchObject({
+        ok: false,
+        error: { code: "runtime_sender_rejected" }
+      });
+    }
+    expect(orchestrator.handleAcceptedDetected).not.toHaveBeenCalled();
+  });
+
+  it("rejects a sender that is not this extension", async () => {
+    const { chromeMock, orchestrator } = registerWithSpies();
+
+    const response = await dispatchMessage(chromeMock.listener, LEETCODE_ACCEPTED, {
+      ...contentScriptSender(7, "https://leetcode.com/problems/two-sum/"),
+      id: "ponmlkjihgfedcbaponmlkjihgfedcba"
+    });
+    const withoutId = await dispatchMessage(chromeMock.listener, { type: "settings:read" }, {});
+
+    expect(response).toMatchObject({
+      ok: false,
+      error: { code: "runtime_sender_rejected" }
+    });
+    expect(withoutId).toMatchObject({
+      ok: false,
+      error: { code: "runtime_sender_rejected" }
+    });
+    expect(orchestrator.handleAcceptedDetected).not.toHaveBeenCalled();
+  });
+
+  it("rejects outbound background messages sent back to the background", async () => {
+    const { chromeMock } = registerWithSpies();
+
+    const response = await dispatchMessage(chromeMock.listener, {
+      type: "sync:status",
+      payload: { status: "syncing", syncHistoryEntry: null, error: null }
+    });
+
+    expect(response).toMatchObject({
+      ok: false,
+      error: { code: "runtime_sender_rejected" }
+    });
+  });
+
+  it("keeps settings readable from content scripts for the toast locale", async () => {
+    const { chromeMock } = registerWithSpies();
+
+    const response = await dispatchMessage(
+      chromeMock.listener,
+      { type: "settings:read" },
+      contentScriptSender(7, "https://swexpertacademy.com/main/solvingProblem/solvingProblem.do")
+    );
+
+    expect(response).toMatchObject({ ok: true });
+  });
+
+  it("does not echo the payload into the rejection message", async () => {
+    const { chromeMock } = registerWithSpies();
+
+    const response = (await dispatchMessage(chromeMock.listener, {
+      type: "content:accepted_detected",
+      payload: {
+        codingPlatform: "programmers",
+        courseId: "30",
+        lessonId: "1",
+        problemTitle: "t",
+        language: "Swift",
+        code: "let secretSolutionCode = 1",
+        pageUrl: "https://school.programmers.co.kr/learn/courses/30/lessons/1",
+        detectedAt: "2026-01-01T00:00:00.000Z"
+      }
+    })) as { error: { debugMessage: string | null; userMessage: string } };
+
+    expect(JSON.stringify(response)).not.toContain("secretSolutionCode");
+    expect(response.error.debugMessage).toContain("content:accepted_detected");
+  });
+});
+
 interface ChromeRuntimeMock {
   listener: MessageListener;
   tabsCreate: ReturnType<typeof vi.fn>;
@@ -518,6 +681,7 @@ function installChromeRuntimeMock(): ChromeRuntimeMock {
           listener = callback;
         })
       },
+      id: EXTENSION_ID,
       sendMessage: vi.fn(),
       openOptionsPage: vi.fn(),
       lastError: undefined
@@ -649,10 +813,28 @@ function makeSyncHistoryEntry(overrides: Partial<SyncHistoryEntry> = {}): SyncHi
   };
 }
 
+const EXTENSION_ID = "abcdefghijklmnopabcdefghijklmnop";
+
+/** options page를 tab으로 연 발신자. popup·options가 보내는 message의 기본값이다. */
+const OPTIONS_PAGE_SENDER: chrome.runtime.MessageSender = {
+  id: EXTENSION_ID,
+  url: `chrome-extension://${EXTENSION_ID}/options/index.html`,
+  tab: { id: 1 } as chrome.tabs.Tab
+};
+
+function contentScriptSender(tabId: number, url: string): chrome.runtime.MessageSender {
+  return {
+    id: EXTENSION_ID,
+    url,
+    frameId: 0,
+    tab: { id: tabId } as chrome.tabs.Tab
+  };
+}
+
 async function dispatchMessage(
   listener: MessageListener,
   message: unknown,
-  sender: chrome.runtime.MessageSender = {}
+  sender: chrome.runtime.MessageSender = OPTIONS_PAGE_SENDER
 ): Promise<unknown> {
   return new Promise((resolve) => {
     listener(message, sender, resolve);
