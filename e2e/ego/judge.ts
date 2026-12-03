@@ -41,9 +41,9 @@ import {
 } from "../support/verificationRepository";
 import { readRunState, type RunState } from "./runState";
 import { defaultPaths, updateRunState } from "./stateStore";
-import { isStage, STAGES, type ProblemRole, type Stage } from "./stages";
+import { isStage, STAGES, SWEA_OFFSCREEN_STAGES, type ProblemRole, type Stage } from "./stages";
 import { recordJudgement } from "./submitGate";
-import { codeHash } from "./submitLogic";
+import { codeHash, offscreenLinesProblem } from "./submitLogic";
 
 export { codeHash, isStage, STAGES, type Stage };
 
@@ -209,6 +209,8 @@ export async function judgeStage(
   let previousRef = state.baseSha;
   let previousCatalogText = await read(policy.solutionCatalogPath, previousRef);
   let previousReadme = await read(policy.solutionReadmePath, previousRef);
+  // 이번 단계가 만든(= 마지막) commit의 Solution File. 화면 밖 줄 단언이 본다.
+  let latestContent: string | null = null;
 
   for (const [index, want] of expected.entries()) {
     const problem = problemOf(want.problem);
@@ -297,6 +299,10 @@ export async function judgeStage(
       actual: content === null ? "파일 없음" : content.includes(state.nonce) ? "포함" : "없음"
     });
 
+    if (index === expected.length - 1) {
+      latestContent = content;
+    }
+
     if (isAcceptedStage && index === expected.length - 1 && content !== null) {
       // LeetCode의 code는 background가 GraphQL로 가져온 것이라 editor가 넣은 값과 같다고
       // 보장하지 못한다(full-cycle도 LeetCode는 줄 수를 단언하지 않았다). 줄 수는 값만 남긴다.
@@ -335,6 +341,28 @@ export async function judgeStage(
       pass: submission.codeHash === input.codeHash,
       expected: submission.codeHash,
       actual: input.codeHash
+    });
+  }
+
+  // SWEA 화면 밖 줄(`docs/platforms/SWEA.md` 가상 스크롤). 렌더 줄 수는 호출자가 넘긴 값이 아니라
+  // `submitForGrading`이 누르기 직전에 읽어 제출 기록에 남긴 값만 쓴다. 기록이 없으면 실패다(fail closed).
+  if (state.platform === "swea" && SWEA_OFFSCREEN_STAGES.includes(input.stage)) {
+    const rendered =
+      submission === undefined
+        ? "이 단계의 제출 기록이 없다(submitForGrading으로 누른 단계만 화면 밖 줄을 판정한다)"
+        : offscreenLinesProblem(submission.renderedLines, submission.lines);
+
+    checks.push({
+      name: "SWEA 화면 밖 줄: 제출 직전 렌더 줄 수 < 넣은 줄 수",
+      pass: rendered === null,
+      expected: submission === undefined ? "제출 기록의 렌더 줄 수" : `1~${submission.lines - 1}`,
+      actual: rendered ?? submission?.renderedLines ?? "기록 없음"
+    });
+    checks.push({
+      name: "SWEA 화면 밖 줄: commit된 파일 줄 수 = 넣은 줄 수",
+      pass: submission !== undefined && latestContent !== null && lineCount(latestContent) === submission.lines,
+      expected: submission?.lines ?? "제출 기록의 줄 수",
+      actual: latestContent === null ? "파일 없음" : lineCount(latestContent)
     });
   }
 

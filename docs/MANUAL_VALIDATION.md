@@ -40,7 +40,7 @@ npm run package:chrome
 | SWEA MAIN world bridge가 응답하는지, editor가 없을 때 `swea_extract_failed`로 끝나는지 | Sealed 하네스(`swea-bridge.spec.ts`). Sealed의 SWEA fixture에는 editor가 없어 code 추출 자체는 보지 않는다 |
 | commit이 Solution File·Solution README·Solution Catalog를 함께 바꾸는지 | GitHub write |
 | 플랫폼 page의 selector가 아직 유효한지 | Contract Check |
-| SWEA 화면 밖 줄까지 code가 commit되는지 | **자동 계층이 단언하지 않는다.** ego QA는 commit된 줄 수와 hash가 제출 직전 editor 값과 같은지만 판정하고, 렌더된 줄 수가 전체보다 적었는지는 보지 않는다. 릴리스에서는 [8절](#8-chrome-web-store-제출-전-release-smoke) 3번으로 확인한다 |
+| SWEA 화면 밖 줄까지 code가 commit되는지 | ego QA(D 계층). 기준 문제 Python 단계(`accepted-primary`·`accepted-repeat`)에서 소비 직전과 채점 click 순간에 렌더된 `.CodeMirror-line` 수 < 넣은 줄 수를 보고, judge가 기록된 그 값과 commit된 파일 줄 수 = 넣은 줄 수를 함께 판정한다([E2E](E2E.md#단계별-기댓값)). 렌더 줄 수 기록이 없거나 전부 렌더됐으면 실패한다. 릴리스에서 쓰는 범위는 [8절](#8-chrome-web-store-제출-전-release-smoke) |
 
 **여전히 사람이 해야 하는 것.** GitHub Device Flow 승인과 App 설치, Release ZIP packaging 확인(`npm run package:chrome`), 그리고 아래 절들의 UI 확인이다. 실제 Accepted 제출은 ego QA(D 계층, [ADR 0048](adr/0048-ego-qa-for-live-submission-verification.md))가 담당하지만 실행 승인은 사람이 한다. ego를 쓸 수 없으면 아래 3번과 [검증 공통 계약](platforms/README.md#검증-공통-계약)의 골격을 사람이 직접 수행하고, 판정은 `npm run ego:judge`의 기댓값 표로 한다.
 
@@ -143,9 +143,4 @@ ego QA는 실제 Accepted에서 GitHub commit까지의 경로를 확인하지만
 
 대신하지 않는 것도 있다. ego profile은 깨끗한 profile이 아니고 Popup 화면을 보지 않는다. 그래서 깨끗한 profile에 설치하는 확인, 3번의 Popup 성공 상태, 2·5·6·7번은 사람이 한다. **4번(Programmers 두 언어가 Solution README의 한 문제 행으로 나타나는지)도 사람이 한다.** judge는 기대 README를 제품과 같은 렌더러로 만든다. 그래서 렌더러가 언어별로 행을 나누는 회귀가 생겨도 양쪽 출력이 같아 통과한다.
 
-**SWEA 화면 밖 줄은 ego QA 판정 통과만으로는 확인된 것이 아니다.** ego QA는 렌더된 줄 수가 전체 줄 수보다 적었는지를 단언하지 않는다. 그래서 검증용 풀이가 전부 렌더된 상태였어도 통과한다. 다음 둘 중 하나로 확인한다.
-
-- 수동 smoke: editor가 일부 줄만 렌더하는 긴 풀이로 제출한다. 화면 밖 줄이 있는 상태여야 한다. commit된 Solution File이 전체 줄을 담는지 본다.
-- 같은 빌드의 ego QA 실행: 제출 직전 렌더된 `.CodeMirror-line` 수가 전체 줄 수보다 적었다는 관찰값을 보고에 남긴 경우에만 쓴다. 2026-11-30 run `swea-202611300210-8034`의 26줄 렌더 / 121줄 commit이 그런 관찰이다.
-
-렌더 줄 수의 자동 단언은 아직 없고 후속 작업으로 남긴다([SWEA](platforms/SWEA.md)).
+**SWEA 화면 밖 줄은 같은 빌드의 SWEA ego QA에서 `accepted-primary` judge가 전부 통과했고, 그 안의 `SWEA 화면 밖 줄` check 둘(렌더 줄 수 < 넣은 줄 수, commit 줄 수 = 넣은 줄 수)이 통과로 남았으면 확인된 것이다.** check 둘만 통과하고 judge의 다른 check가 실패한 실행은 쓰지 않는다. 그 judge는 소비 직전 렌더된 `.CodeMirror-line` 수가 넣은 줄 수보다 적었는지와 commit된 파일이 넣은 줄 수 전체를 담는지를 함께 판정하고, 렌더 줄 수 기록이 없으면 실패한다([E2E](E2E.md#단계별-기댓값)). 그런 실행이 없으면(이 판정이 생기기 전 빌드의 실행 포함) 수동 smoke로 확인한다. editor가 일부 줄만 렌더하는 긴 풀이로 제출한다. 화면 밖 줄이 있는 상태여야 한다. commit된 Solution File이 전체 줄을 담는지 본다. [Release Gate](CHROME_WEB_STORE.md)도 같은 조건을 쓴다.

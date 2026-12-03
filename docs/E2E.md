@@ -191,6 +191,18 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 - Solution File에 이번 실행의 nonce가 있다.
 - 최신 Solution File의 내용 hash가 제출 직전 editor를 되읽은 code의 hash와 같다(6). 줄 수도 비교한다. LeetCode는 code가 background의 GraphQL 조회에서 와서 풀사이클도 줄 수를 단언하지 않았으므로 줄 수만 값을 남기고 판정은 깨지 않는다(`~`로 표시). hash는 모든 플랫폼에서 단언한다. 첫 LeetCode 실행에서 정상 제출이 hash로 실패하면 그 원인(정규화 밖의 차이)을 이 절에 적는다.
 
+SWEA의 기준 문제 Python 단계(`accepted-primary`·`accepted-repeat`, [`stages.ts`](../e2e/ego/stages.ts)의 `SWEA_OFFSCREEN_STAGES`)에서는 화면 밖 줄도 판정한다. 렌더 줄 수는 세 시점에 본다.
+
+1. **소비 직전**(확장 확인의 GitHub 요청이 끝난 뒤, 허가를 소비하기 바로 전): `submitForGrading`이 editor 줄 수가 허가의 줄 수와 같은지(앞의 hash 확인 때와 렌더 줄 수를 읽는 지금, 두 번), 렌더된 `.CodeMirror-line` 수가 1 이상이고 넣은 줄 수보다 적은지 본다. 하나라도 어긋나면 허가를 쓰지 않고 누르지 않는다. 통과한 렌더 줄 수를 넣은 줄 수와 함께 제출 기록에 남긴다.
+2. **click 순간**: 제출 버튼과 채점 확인 popup의 page 안 click guard가 같은 조건(editor 줄 수 = 허가의 줄 수, 1 ≤ 렌더 줄 수 < 넣은 줄 수)을 다시 본다. guard 안에서 관찰이 예외로 끝나면(editor `getValue`가 throw 등) 통과가 아니라 차단이다. 소비 뒤라 막혀도 허가는 쓴 것으로 센다([ADR 0049](adr/0049-ego-qa-submissions-through-approval-and-ticket.md)의 "멈추는 쪽으로 기운다"). click 순간의 값은 기록하지 않는다. 기록은 1의 값이고, guard는 그 조건이 click까지 유지됐음을 보장한다.
+3. **judge**: 제출 기록으로 다음 둘을 본다.
+   - 기록된 렌더 줄 수가 양의 정수이고 넣은 줄 수보다 적다. 기록이 없거나(제출 스크립트로 누르지 않은 단계 포함) 양의 정수가 아니면 실패다.
+   - commit된 Solution File의 줄 수가 제출 기록의 넣은 줄 수와 같다.
+
+editor는 제품 bridge(`src/content/sweaEditorBridge.ts`)와 같은 규칙으로 고른다. CodeMirror instance가 붙은 `.CodeMirror` host 가운데 문서 순서로 첫 비어 있지 않은 값이다. 렌더 줄 수는 그 host 안만 센다. code를 가진 editor가 둘 이상이면 어느 쪽이 제출 editor인지 정할 수 없어 관찰 실패(`null`)다.
+
+1에서 멈추면 제출 기록이 없으므로, 그 단계를 judge에 돌리면 기록 없음(과 commit 없음)으로 실패한다. Java·C++·이동 문제와 `wrong`의 풀이는 실행마다 짧게 쓰므로 렌더 줄 수를 기록만 하고 판정하지 않는다. 이 단계들은 관찰이 실패해도 `null`로 남기고 제출을 막지 않는다.
+
 예상 밖 commit message는 원문이 아니라 형식과 길이·hash로만 출력한다.
 
 ### 승인과 순차

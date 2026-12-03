@@ -69,6 +69,10 @@ export interface SubmissionRecord {
   readonly ticketId: string;
   readonly codeHash: string;
   readonly lines: number;
+  /** SWEA만: 소비 직전 editor가 DOM에 렌더한 `.CodeMirror-line` 수(양의 정수). 읽지 못했거나 code를 가진 editor가
+   * 하나가 아니면 `null`. 화면 밖 줄 단언(`SWEA_OFFSCREEN_STAGES`)에 쓴다. 상태 파일에서 읽은 값이라 judge는
+   * 숫자인지 다시 본다(`positiveLineCount`). */
+  readonly renderedLines?: number | null;
   readonly submittedAt: string;
 }
 

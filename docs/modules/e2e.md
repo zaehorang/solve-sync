@@ -7,7 +7,7 @@
 - 캡처 도구([`capture/`](../../e2e/capture/)) — 플랫폼별 제출 driver, recorder, redaction
 - 실제 page에서 캡처한 sanitized DOM fixture와 검증용 풀이([`fixtures/`](../../e2e/fixtures/))
 - ego QA 도구([`ego/`](../../e2e/ego/)) — 빌드 복사, 사전 확인, 제출 허가, 사후 판정 CLI와 ego 제출 스크립트. Playwright가 아니라 Node로 돈다. 판정 기댓값 표의 정본이다. 결정은 [ADR 0048](../adr/0048-ego-qa-for-live-submission-verification.md), 절차는 `/ego-qa` skill
-  - [`stages.ts`](../../e2e/ego/stages.ts): 단계 순서, 단계별 언어·문제·기대 결과(`STAGE_PLAN`), 기준·이동 문제(`EGO_PROBLEMS`), 채점 제출 상한(`SUBMIT_CAP`)의 정본
+  - [`stages.ts`](../../e2e/ego/stages.ts): 단계 순서, 단계별 언어·문제·기대 결과(`STAGE_PLAN`), 기준·이동 문제(`EGO_PROBLEMS`), 채점 제출 상한(`SUBMIT_CAP`), SWEA 화면 밖 줄을 단언하는 단계(`SWEA_OFFSCREEN_STAGES`)의 정본
   - [`submitGate.ts`](../../e2e/ego/submitGate.ts): 제출 허가의 발급·소비 규칙. 상한(run과 승인)·순서·judge 통과·`run`/`wrong` 관찰·확장 설정을 강제하는 유일한 곳이다. CLI는 [`ticket.ts`](../../e2e/ego/ticket.ts)(`ego:ticket`). 결정은 [ADR 0049](../adr/0049-ego-qa-submissions-through-approval-and-ticket.md)
   - [`stateStore.ts`](../../e2e/ego/stateStore.ts): 상태 파일·승인 파일의 프로세스 간 잠금과 승인 파일 형식. CLI는 [`approve.ts`](../../e2e/ego/approve.ts)(`ego:approve`, 메인 세션 전용)
   - [`submitLogic.ts`](../../e2e/ego/submitLogic.ts): code hash, 예제 대조(`dryRunVerdict`), 예제 상자 정리, 결과 문구 판정, 언어 control 값, 문제 URL. 브라우저 없이 테스트한다
@@ -51,6 +51,7 @@ npm run build && npm run e2e
 - 주의: 승인 파일과 잠금은 worktree 밖 `~/.solve-sync-ego/`에 있다. worktree를 바꿔도 같은 승인의 제출이 합산되게 하려는 것이다. 테스트는 `StorePaths`를 넘겨 임시 디렉터리를 쓴다.
 - 주의: 잠금은 오래됐고 주인 pid가 죽은 것이 확인될 때만 치운다(`process.kill(pid, 0)`이 ESRCH). 주인을 알 수 없으면 기다리다 timeout으로 실패한다. 같은 기계 안에서만 맞다.
 - 주의: page 안 guard·popup 판정을 바꾸면 [`pageScript.dom.test.ts`](../../e2e/ego/pageScript.dom.test.ts)에 회귀를 더한다. 이 파일은 happy-dom에서 실제 `pageScript`를 돌리고 click을 진짜 DOM 이벤트로 보낸다. `pageOps.test.ts`의 가짜 page는 `op`에 답할 뿐이라 page 안 실패를 놓친다.
+- 주의: `pageScript`의 SWEA editor는 제품 bridge(`src/content/sweaEditorBridge.ts`의 `readSweaEditorCode`)와 같은 규칙(첫 비어 있지 않은 CodeMirror instance)으로 고른다. 확장이 commit할 값을 guard·hash가 봐야 하기 때문이다. bridge의 선택 규칙을 바꾸면 `pageScript`의 `sweaCodeHosts`도 같은 PR에서 맞춘다. 화면 밖 줄 관찰은 code를 가진 editor가 정확히 하나일 때만 값을 낸다.
 - 주의: page 안 click guard(`armGuard`)는 허가 소비에 성공한 호출만 단다. 먼저 달면 같은 허가로 겹친 다른 호출의 정리가 guard를 지워, 이긴 호출의 click이 guard 없이 나간다(가짜 page 테스트가 잡았다).
 - 주의: ego QA 스크립트는 code 원문, 문제 본문, token을 출력하지 않는다. 판정 실패 메시지에도 줄 수와 commit message(문제 제목·언어·revision)만 담는다. 출력을 늘릴 때 이 경계를 지킨다.
 

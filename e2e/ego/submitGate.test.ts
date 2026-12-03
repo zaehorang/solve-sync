@@ -222,6 +222,22 @@ describe("consumeTicket", () => {
     expect(consumeTicket(result.state, consumeInput(issued.state, result.approval, at(1000))).ok).toBe(false);
   });
 
+  it.each<[string, unknown, number | null]>([
+    ["양의 정수", 26, 26],
+    ["null", null, null],
+    ["0", 0, null],
+    ["소수", 1.5, null],
+    ["문자열", "26", null]
+  ])("렌더 줄 수는 양의 정수만 기록한다(%s)", (_name, rendered, recorded) => {
+    const result = consumeTicket(issued.state, consumeInput(issued.state, world.approval, at(1000), { renderedLines: rendered as number }));
+
+    expect(result.ok).toBe(true);
+
+    if (!result.ok) return;
+
+    expect(result.state.submissions![0]!.renderedLines).toBe(recorded);
+  });
+
   it.each<[string, Partial<ConsumeInput>]>([
     ["다른 허가 id", { ticketId: "t2" }],
     ["editor code가 다르다", { liveHash: "000000000000" }],

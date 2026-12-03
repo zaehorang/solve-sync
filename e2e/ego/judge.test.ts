@@ -14,7 +14,7 @@ import {
 } from "../../src/shared/solutionCatalog";
 import type { CodingPlatform, SupportedLanguage } from "../../src/shared/types";
 import { cleanupRun, codeHash, describeCommitMessage, EXPECTED_COMMITS, judgeStage, STAGES, summarize, type JudgeDeps } from "./judge";
-import { readRunState, writeRunState, type RunState } from "./runState";
+import { readRunState, writeRunState, type RunState, type SubmissionRecord } from "./runState";
 
 const nonce = "ego-qa-test";
 const BRANCH = "e2e/run-1800000000000-123e4567-e89b-12d3-a456-426614174000";
@@ -134,6 +134,29 @@ function stateFor(platform: CodingPlatform): RunState {
 const LINES = 3; // DEFAULT_CODE.split("\n").length
 const HASH = codeHash(DEFAULT_CODE);
 
+/** `submitForGrading`이 그 단계를 누를 때 남긴 제출 기록이 있는 상태. SWEA는 렌더 줄 수도 남긴다. */
+function submittedState(
+  platform: CodingPlatform,
+  stage: (typeof STAGES)[number],
+  patch: Partial<SubmissionRecord> = {}
+): RunState {
+  return {
+    ...stateFor(platform),
+    submissions: [
+      {
+        stage,
+        problem: stage === "accepted-moved" ? "moved" : "primary",
+        ticketId: "t1",
+        codeHash: HASH,
+        lines: LINES,
+        ...(platform === "swea" ? { renderedLines: LINES - 1 } : {}),
+        submittedAt: "2026-11-30T12:00:00.000Z",
+        ...patch
+      }
+    ]
+  };
+}
+
 function inputFor(stage: (typeof STAGES)[number]) {
   return {
     stage,
@@ -156,7 +179,7 @@ describe("judgeStage", () => {
     for (const stage of STAGES) {
       it(`${platform} ${stage}: 제품이 기대대로 쌓았으면 통과한다`, async () => {
         const { deps } = simulate(platform, stageSteps[stage]);
-        const checks = await judgeStage(deps, stateFor(platform), inputFor(stage));
+        const checks = await judgeStage(deps, submittedState(platform, stage), inputFor(stage));
 
         expect(checks.filter((check) => !check.pass)).toEqual([]);
         expect(summarize(checks).ok).toBe(true);
@@ -261,7 +284,7 @@ describe("judgeStage", () => {
     expect(commits[1]!.paths).not.toContain(buildSolutionPath("swea", problems.primary, "python3"));
     expect(commits[1]!.paths).toContain(policy.solutionCatalogPath);
 
-    const checks = await judgeStage(deps, stateFor("swea"), inputFor("accepted-repeat"));
+    const checks = await judgeStage(deps, submittedState("swea", "accepted-repeat"), inputFor("accepted-repeat"));
 
     expect(checks.filter((check) => !check.pass)).toEqual([]);
   });
@@ -391,6 +414,96 @@ describe("judgeStage", () => {
     const checks = await judgeStage(deps, stateFor("swea"), inputFor("accepted-primary"));
 
     expect(JSON.stringify(checks)).not.toContain(secret);
+  });
+});
+
+describe("judgeStage: SWEA 화면 밖 줄", () => {
+  const OFFSCREEN = "SWEA 화면 밖 줄";
+  const offscreen = (checks: readonly { name: string; pass: boolean }[]) => checks.filter((check) => check.name.startsWith(OFFSCREEN));
+
+  for (const stage of ["accepted-primary", "accepted-repeat"] as const) {
+    it(`${stage}: 렌더 줄 수가 넣은 줄 수보다 적고 commit 줄 수가 넣은 줄 수와 같으면 두 check가 통과한다`, async () => {
+      const { deps } = simulate("swea", stageSteps[stage]);
+      const checks = await judgeStage(deps, submittedState("swea", stage), inputFor(stage));
+
+      expect(offscreen(checks)).toHaveLength(2);
+      expect(offscreen(checks).every((check) => check.pass)).toBe(true);
+    });
+  }
+
+  it("렌더 줄 수 기록이 없으면 실패한다(fail closed)", async () => {
+    const { deps } = simulate("swea", stageSteps["accepted-primary"]);
+    const { renderedLines: _omit, ...withoutRendered } = submittedState("swea", "accepted-primary").submissions![0]!;
+
+    for (const state of [stateFor("swea"), { ...stateFor("swea"), submissions: [withoutRendered] }]) {
+      const checks = await judgeStage(deps, state, inputFor("accepted-primary"));
+      const rendered = checks.find((check) => check.name === `${OFFSCREEN}: 제출 직전 렌더 줄 수 < 넣은 줄 수`);
+
+      expect(rendered).toMatchObject({ pass: false });
+      expect(String(rendered?.actual)).toContain("없다");
+      expect(summarize(checks).ok).toBe(false);
+    }
+  });
+
+  it("풀이가 짧아 전부 렌더됐으면 화면 밖 줄이 없다는 이유로 실패한다", async () => {
+    const { deps } = simulate("swea", stageSteps["accepted-primary"]);
+    const checks = await judgeStage(deps, submittedState("swea", "accepted-primary", { renderedLines: LINES }), inputFor("accepted-primary"));
+    const rendered = checks.find((check) => check.name === `${OFFSCREEN}: 제출 직전 렌더 줄 수 < 넣은 줄 수`);
+
+    expect(rendered).toMatchObject({ pass: false });
+    expect(String(rendered?.actual)).toContain("화면 밖 줄이 없다");
+    expect(summarize(checks).ok).toBe(false);
+  });
+
+  it.each<[string, unknown]>([
+    ["문자열", "unknown"],
+    ["숫자 문자열", "2"],
+    ["소수", 1.5],
+    ["음수", -1]
+  ])("렌더 줄 수 기록이 양의 정수가 아니면(%s) 통과가 아니다", async (_name, rendered) => {
+    const { deps } = simulate("swea", stageSteps["accepted-primary"]);
+    const checks = await judgeStage(
+      deps,
+      submittedState("swea", "accepted-primary", { renderedLines: rendered as number }),
+      inputFor("accepted-primary")
+    );
+
+    expect(checks.find((check) => check.name === `${OFFSCREEN}: 제출 직전 렌더 줄 수 < 넣은 줄 수`)).toMatchObject({ pass: false });
+    expect(summarize(checks).ok).toBe(false);
+  });
+
+  it("렌더 줄 수가 0이면(selector가 낡았을 수 있다) 통과가 아니다", async () => {
+    const { deps } = simulate("swea", stageSteps["accepted-primary"]);
+    const checks = await judgeStage(deps, submittedState("swea", "accepted-primary", { renderedLines: 0 }), inputFor("accepted-primary"));
+
+    expect(checks.find((check) => check.name === `${OFFSCREEN}: 제출 직전 렌더 줄 수 < 넣은 줄 수`)).toMatchObject({ pass: false });
+  });
+
+  it("commit된 파일 줄 수가 제출 기록의 줄 수와 다르면 실패한다", async () => {
+    const { deps } = simulate("swea", stageSteps["accepted-primary"]);
+    const checks = await judgeStage(
+      deps,
+      submittedState("swea", "accepted-primary", { lines: LINES + 100, renderedLines: 26 }),
+      inputFor("accepted-primary")
+    );
+
+    expect(checks.find((check) => check.name === `${OFFSCREEN}: commit된 파일 줄 수 = 넣은 줄 수`)).toMatchObject({
+      pass: false,
+      expected: LINES + 100,
+      actual: LINES
+    });
+  });
+
+  it("Java·C++·이동 문제 단계와 다른 플랫폼은 렌더 줄 수를 보지 않는다", async () => {
+    for (const stage of ["accepted-java", "accepted-cpp", "accepted-moved"] as const) {
+      const { deps } = simulate("swea", stageSteps[stage]);
+
+      expect(offscreen(await judgeStage(deps, stateFor("swea"), inputFor(stage)))).toEqual([]);
+    }
+
+    const { deps } = simulate("programmers", stageSteps["accepted-primary"]);
+
+    expect(offscreen(await judgeStage(deps, stateFor("programmers"), inputFor("accepted-primary")))).toEqual([]);
   });
 });
 

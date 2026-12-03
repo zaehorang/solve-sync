@@ -44,6 +44,12 @@ export const STAGE_PLAN: Record<Stage, StagePlan> = {
   "accepted-moved": { graded: true, expect: "accepted", language: "python3", problem: "moved" }
 };
 
+/** SWEA에서 화면 밖 줄(가상 스크롤)을 단언하는 단계. 검증용 풀이 `e2e/fixtures/solutions/swea.accepted.py`를
+ * 그대로 쓰는 기준 문제 Python 단계다. Java·C++·이동 문제의 풀이는 실행마다 짧게 쓰므로 단언하지 않는다.
+ * 이 단계는 제출 직전 editor가 렌더한 `.CodeMirror-line` 수가 넣은 줄 수보다 적어야 하고(`submitForGrading`이
+ * 누르기 전에, `judge`가 다시), commit된 파일이 넣은 줄 수 전체를 담아야 한다(`judge`). */
+export const SWEA_OFFSCREEN_STAGES: readonly Stage[] = ["accepted-primary", "accepted-repeat"];
+
 /** 실행당 채점 제출 상한. Accepted 5 + 실패 제출 1. 승인 항목이며 `STAGE_PLAN`의 graded 단계 수와 같다. */
 export const SUBMIT_CAP = 6;
 
