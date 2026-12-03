@@ -632,6 +632,53 @@ describe("PR #141 리뷰 재현: SWEA 화면 밖 줄", () => {
     expect(submissionsOf(runId)).toEqual([]);
   });
 
+  it("재리뷰 P1: 채점 확인 직전 editor 읽기가 throw하면 click guard는 막는다(fail closed)", async () => {
+    buildSwea();
+
+    const page = new DomPage();
+    const { runId, grant } = seed("swea");
+
+    await page.goto(SWEA_URL);
+    sweaRunProduces(page, "#1 3");
+    page.beforeClick = (css) => {
+      if (css.includes("submit-confirm")) {
+        const broken = document.createElement("div");
+
+        broken.className = "CodeMirror";
+        (broken as unknown as { CodeMirror: object }).CodeMirror = {
+          getValue: () => {
+            throw new Error("editor 읽기 실패");
+          }
+        };
+        document.body.append(broken);
+      }
+    };
+
+    await expect(submitForGrading(page, new FakeExt(), grant)).rejects.toThrow("guard");
+    expect(graded).toEqual([]);
+    expect(submissionsOf(runId)).toHaveLength(1);
+  });
+
+  it("재리뷰 P2: 확장 확인 사이 editor 줄 수가 허가와 달라지면(끝 개행 삭제) 허가를 쓰지 않고 누르지 않는다", async () => {
+    buildSwea();
+
+    const page = new DomPage();
+    const ext = new FakeExt();
+    const { runId, grant } = seed("swea");
+
+    await page.goto(SWEA_URL);
+    sweaRunProduces(page, "#1 3");
+    ext.onMessage = (type) => {
+      if (type === "github:branches:list") {
+        editor.value = CODE.trimEnd();
+      }
+    };
+
+    await expect(submitForGrading(page, ext, grant)).rejects.toThrow("줄 수");
+    expect(graded).toEqual([]);
+    expect(submissionsOf(runId)).toEqual([]);
+  });
+
   it("P3: 기준 단계 밖(wrong)은 렌더 줄 수 관찰이 실패해도 제출을 막지 않고 null로 남긴다", async () => {
     buildSwea();
 

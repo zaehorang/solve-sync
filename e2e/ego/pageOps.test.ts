@@ -175,6 +175,8 @@ class FakePage implements EgoPage {
         return this.textarea;
       case "renderedLines":
         return this.renderedLines;
+      case "editorLines":
+        return this.editorCode.split("\n").length;
       case "leetcodeVerdictTexts":
         return this.verdictTexts ?? (this.verdictText === null ? [] : [this.verdictText]);
       case "toast":

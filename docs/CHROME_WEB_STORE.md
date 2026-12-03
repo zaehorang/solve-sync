@@ -443,7 +443,7 @@ version을 올려 다시 제출할 때마다 아래 항목이 모두 충족되�
 - [ ] 필수 icon, screenshots, promo tile이 준비됐다.
 - [ ] typecheck, test, build, package가 통과했다. 앞의 셋은 CI가 PR마다 실행하므로 제출 시점의 `main`이 초록인지 확인한다. `npm run package:chrome`은 별도로 실행한다.
 - [ ] ZIP 파일 목록, 크기, secret, remote code 검사가 통과했다.
-- [ ] GitHub, LeetCode, Programmers, SWEA 수동 release smoke가 통과했다. 같은 commit 빌드의 ego QA 결과로 대신할 수 있는 항목과 대신할 수 없는 항목은 [Manual Validation 8절](MANUAL_VALIDATION.md#8-chrome-web-store-제출-전-release-smoke)을 따른다. SWEA 화면 밖 줄은 같은 빌드의 SWEA ego QA에서 `accepted-primary` judge의 `SWEA 화면 밖 줄` check 둘(렌더 줄 수 < 넣은 줄 수, commit 줄 수 = 넣은 줄 수)이 통과했으면 확인된 것이다. 그런 실행이 없으면 수동 smoke로 본다. 조건의 정본은 Manual Validation 8절이다.
+- [ ] GitHub, LeetCode, Programmers, SWEA 수동 release smoke가 통과했다. 같은 commit 빌드의 ego QA 결과로 대신할 수 있는 항목과 대신할 수 없는 항목은 [Manual Validation 8절](MANUAL_VALIDATION.md#8-chrome-web-store-제출-전-release-smoke)을 따른다. SWEA 화면 밖 줄은 같은 빌드의 SWEA ego QA에서 `accepted-primary` judge가 전부 통과했고 그 안의 `SWEA 화면 밖 줄` check 둘(렌더 줄 수 < 넣은 줄 수, commit 줄 수 = 넣은 줄 수)이 통과로 남았으면 확인된 것이다. 그런 실행이 없으면 수동 smoke로 본다. 조건의 정본은 Manual Validation 8절이다.
 - [ ] Dashboard 모든 탭을 제출 전 대조했다.
 
 ## 9. 작업 단위와 권장 순서

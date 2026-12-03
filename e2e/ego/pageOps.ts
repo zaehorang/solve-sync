@@ -117,6 +117,7 @@ export type PageOp =
     }
   | { readonly op: "sweaContestProbId" }
   | { readonly op: "renderedLines" }
+  | { readonly op: "editorLines" }
   | { readonly op: "markModalTitle" }
   | { readonly op: "markLeetcodeResult" }
   | { readonly op: "guardResult" }
@@ -355,8 +356,10 @@ export function pageScript(arg: PageOp): unknown {
 
           return rule?.kind ?? "other";
         };
-        const reason =
-          arg.popup !== undefined && popupKind() !== arg.popup.kind
+        // 관찰 중 예외(editor getValue가 throw 등)는 통과가 아니라 차단이다. 예외가 handler를 끊으면
+        // preventDefault 없이 click이 page로 간다(fail-open).
+        const reasonOf = (): string | null => {
+          return arg.popup !== undefined && popupKind() !== arg.popup.kind
             ? "popup"
             : arg.code !== undefined && codeOf(arg.platform) !== arg.code
               ? "code"
@@ -371,6 +374,14 @@ export function pageScript(arg: PageOp): unknown {
                       : arg.offscreenLines !== undefined && !offscreenOk(arg.offscreenLines)
                         ? "offscreen"
                         : null;
+        };
+        let reason: string | null;
+
+        try {
+          reason = reasonOf();
+        } catch {
+          reason = "observe-error";
+        }
 
         w.__egoGuard = reason === null ? { result: "passed" } : { result: "blocked", reason };
 
@@ -392,6 +403,9 @@ export function pageScript(arg: PageOp): unknown {
       // CodeMirror는 화면에 보이는 줄(과 약간의 여유)만 DOM에 그린다. code를 가진 editor 하나의 host 안만 센다(`sweaRendered`).
       // 2026-08-26 풀사이클은 document 전체의 `.CodeMirror-line`을 셌고 123줄 중 29줄이었다.
       return sweaRendered()?.rendered ?? null;
+    case "editorLines":
+      // 화면 밖 줄 관찰과 같은 editor(code를 가진 editor 하나)의 줄 수. 하나가 아니면 `null`.
+      return sweaRendered()?.lines ?? null;
     case "sweaContestProbId":
       // SWEA 풀이 page의 문제 식별자는 이 hidden input에만 있다(docs/platforms/SWEA.md).
       return (doc.querySelector("input#contestProbId") as HTMLInputElement | null)?.value ?? null;
@@ -666,6 +680,11 @@ export async function openProblem(page: EgoPage, platform: CodingPlatform, role:
  * `null`. 원문은 읽지 않는다. */
 export async function readRenderedLines(page: EgoPage): Promise<number | null> {
   return positiveLineCount(await run<unknown>(page, { op: "renderedLines" }));
+}
+
+/** SWEA 화면 밖 줄을 관찰하는 editor의 지금 줄 수(양의 정수). 관찰할 editor가 하나가 아니면 `null`. 원문은 읽지 않는다. */
+export async function readEditorLines(page: EgoPage): Promise<number | null> {
+  return positiveLineCount(await run<unknown>(page, { op: "editorLines" }));
 }
 
 export async function readSubmitCount(page: EgoPage): Promise<{ used: number; max: number } | null> {
@@ -1016,6 +1035,14 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
   const renderedLines = platform !== "swea" ? null : offscreenStage ? await readRenderedLines(page) : await readRenderedLines(page).catch(() => null);
 
   if (offscreenStage) {
+    // 앞의 줄 수 확인 뒤 확장 확인(GitHub 요청)을 기다리는 사이 editor가 바뀌었을 수 있다(끝 개행 삭제는 hash로 안 보인다).
+    // 렌더 줄 수와 같은 시점에 다시 보고, 다르면 허가를 쓰기 전에 멈춘다.
+    const editorLines = await readEditorLines(page);
+
+    if (editorLines !== ticket.lines) {
+      throw new Error(`제출하지 않는다: 소비 직전 editor 줄 수(${editorLines ?? "읽지 못함"})가 허가의 줄 수(${ticket.lines})와 다르다.`);
+    }
+
     const problem = offscreenLinesProblem(renderedLines, ticket.lines);
 
     if (problem !== null) {

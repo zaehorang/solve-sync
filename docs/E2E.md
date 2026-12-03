@@ -193,8 +193,8 @@ redaction은 회수 경로에 박혀 있고 저장 직전에 한 번 더 검사�
 
 SWEA의 기준 문제 Python 단계(`accepted-primary`·`accepted-repeat`, [`stages.ts`](../e2e/ego/stages.ts)의 `SWEA_OFFSCREEN_STAGES`)에서는 화면 밖 줄도 판정한다. 렌더 줄 수는 세 시점에 본다.
 
-1. **소비 직전**(확장 확인의 GitHub 요청이 끝난 뒤, 허가를 소비하기 바로 전): `submitForGrading`이 editor 줄 수가 허가의 줄 수와 같은지, 렌더된 `.CodeMirror-line` 수가 1 이상이고 넣은 줄 수보다 적은지 본다. 하나라도 어긋나면 허가를 쓰지 않고 누르지 않는다. 통과한 렌더 줄 수를 넣은 줄 수와 함께 제출 기록에 남긴다.
-2. **click 순간**: 제출 버튼과 채점 확인 popup의 page 안 click guard가 같은 조건(editor 줄 수 = 허가의 줄 수, 1 ≤ 렌더 줄 수 < 넣은 줄 수)을 다시 본다. 소비 뒤라 막혀도 허가는 쓴 것으로 센다([ADR 0049](adr/0049-ego-qa-submissions-through-approval-and-ticket.md)의 "멈추는 쪽으로 기운다"). click 순간의 값은 기록하지 않는다. 기록은 1의 값이고, guard는 그 조건이 click까지 유지됐음을 보장한다.
+1. **소비 직전**(확장 확인의 GitHub 요청이 끝난 뒤, 허가를 소비하기 바로 전): `submitForGrading`이 editor 줄 수가 허가의 줄 수와 같은지(앞의 hash 확인 때와 렌더 줄 수를 읽는 지금, 두 번), 렌더된 `.CodeMirror-line` 수가 1 이상이고 넣은 줄 수보다 적은지 본다. 하나라도 어긋나면 허가를 쓰지 않고 누르지 않는다. 통과한 렌더 줄 수를 넣은 줄 수와 함께 제출 기록에 남긴다.
+2. **click 순간**: 제출 버튼과 채점 확인 popup의 page 안 click guard가 같은 조건(editor 줄 수 = 허가의 줄 수, 1 ≤ 렌더 줄 수 < 넣은 줄 수)을 다시 본다. guard 안에서 관찰이 예외로 끝나면(editor `getValue`가 throw 등) 통과가 아니라 차단이다. 소비 뒤라 막혀도 허가는 쓴 것으로 센다([ADR 0049](adr/0049-ego-qa-submissions-through-approval-and-ticket.md)의 "멈추는 쪽으로 기운다"). click 순간의 값은 기록하지 않는다. 기록은 1의 값이고, guard는 그 조건이 click까지 유지됐음을 보장한다.
 3. **judge**: 제출 기록으로 다음 둘을 본다.
    - 기록된 렌더 줄 수가 양의 정수이고 넣은 줄 수보다 적다. 기록이 없거나(제출 스크립트로 누르지 않은 단계 포함) 양의 정수가 아니면 실패다.
    - commit된 Solution File의 줄 수가 제출 기록의 넣은 줄 수와 같다.
