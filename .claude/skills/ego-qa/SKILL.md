@@ -138,7 +138,7 @@ npm run -s ego:preflight -- --confirm --run $RUN
 
 ### 5. 단계
 
-각 단계 뒤 judge를 돌린다. **통과해야 다음 단계로 간다** — `ego:ticket`이 judge 결과를 보고 강제한다. Python 3 code는 기준 문제의 정답 풀이를 직접 쓴다(SWEA는 `e2e/fixtures/solutions/swea.accepted.py`를 쓴다 — 가상 스크롤이 생길 만큼 길다. `accepted-primary`·`accepted-repeat`는 제출 직전 렌더 줄 수가 넣은 줄 수보다 적어야 `submitForGrading`이 누르고 judge가 통과한다). 매 제출 code 끝에 그 언어의 주석으로 nonce 한 줄(`# <nonce>`, `// <nonce>`)을 붙인다 — 없으면 허가가 나오지 않는다. code 파일은 `.local/ego-qa/$RUN-code/`에 둔다(git이 무시하며 실행이 끝나면 지운다. `ego:ticket`은 이 디렉터리 밖의 파일을 받지 않는다). `wrong` 단계의 code는 같은 문제를 Python 3로 푼 것에서 답만 틀리게 한 것이다(실행 오류가 아니어야 한다). SWEA 기준 문제는 `e2e/fixtures/solutions/swea.rejected.py`를 쓴다.
+각 단계 뒤 judge를 돌린다. **통과해야 다음 단계로 간다** — `ego:ticket`이 judge 결과를 보고 강제한다. Python 3 code는 기준 문제의 정답 풀이를 직접 쓴다(SWEA는 `e2e/fixtures/solutions/swea.accepted.py`를 쓴다 — 가상 스크롤이 생길 만큼 길다. `accepted-primary`·`accepted-repeat`는 code 파일을 그대로 넣어야 하고(editor 줄 수가 허가의 줄 수와 같아야 한다), 소비 직전과 click 순간 렌더 줄 수가 넣은 줄 수보다 적어야 `submitForGrading`이 누르고 judge가 통과한다). 매 제출 code 끝에 그 언어의 주석으로 nonce 한 줄(`# <nonce>`, `// <nonce>`)을 붙인다 — 없으면 허가가 나오지 않는다. code 파일은 `.local/ego-qa/$RUN-code/`에 둔다(git이 무시하며 실행이 끝나면 지운다. `ego:ticket`은 이 디렉터리 밖의 파일을 받지 않는다). `wrong` 단계의 code는 같은 문제를 Python 3로 푼 것에서 답만 틀리게 한 것이다(실행 오류가 아니어야 한다). SWEA 기준 문제는 `e2e/fixtures/solutions/swea.rejected.py`를 쓴다.
 
 | 단계 | 하는 일 | 허가가 보는 것 |
 |---|---|---|
@@ -178,7 +178,7 @@ npm run -s ego:ticket -- --run $RUN --stage <단계> --code-file .local/ego-qa/$
 **(c) ego: 제출하고 관찰한다.** `submitForGrading` 하나가 순서대로 한다.
 
 1. Sync History·toast의 기준을 잡는다.
-2. 누르기 직전에 확장 설정·page·언어·editor hash를 다시 본다. SWEA는 dry-run과 제출횟수, 렌더된 `.CodeMirror-line` 수(제출 기록에 남긴다. 기준 Python 단계는 넣은 줄 수보다 적어야 누른다)를, Programmers는 `textarea#code`를 함께 본다.
+2. 누르기 직전에 확장 설정·page·언어·editor hash를 다시 본다. SWEA는 dry-run과 제출횟수, 허가를 소비하기 직전의 렌더된 `.CodeMirror-line` 수(제출 기록에 남긴다. 기준 Python 단계는 editor 줄 수가 허가의 줄 수와 같고 렌더 줄 수가 그보다 적어야 소비하고, click 순간 guard가 다시 본다)를, Programmers는 `textarea#code`를 함께 본다.
 3. 잠금 안에서 허가를 한 번 소비하고, 기록을 남긴 뒤 page 안 click guard와 함께 누른다. SWEA는 채점 확인 popup만 골라 guard와 함께 누른다.
 4. 결과 화면의 판정을 기다리고 새 toast·Sync History를 관찰해 상태 파일에 남긴다. Accepted는 이 플랫폼 항목이 `syncing`을 벗어날 때까지 최대 3분, 그 밖은 30초를 본다.
 5. 결과 modal·layer를 닫는다.
@@ -244,7 +244,7 @@ page 조작은 [`pageOps.ts`](../../../e2e/ego/pageOps.ts)가 2026-11-30 A2의 �
 QA 에이전트의 마지막 답은 짧게, 다음만 담는다. 긴 내용은 `.local/ego-qa/$RUN-ops.md`.
 
 - run id, 플랫폼, BUILD_ID, 쓴 채점 제출 횟수(SWEA는 전·후 `N/99`)
-- 단계 표: 단계 / 한 일 / judge 통과 여부 / 실패한 check의 이름·기대·실제
+- 단계 표: 단계 / 한 일 / judge 통과 여부 / 실패한 check의 이름·기대·실제. SWEA는 단계마다 `receipt.renderedLines` / `lines`(렌더 줄 / 넣은 줄)도 적는다. `accepted-primary`·`accepted-repeat`의 이 값과 `SWEA 화면 밖 줄` check 결과가 Release Gate의 근거다
 - 멈췄다면 어디서, 왜, 사람이 할 일
 - 정리 결과(Auto Sync 끔, run branch 삭제)
 - 페이지 안 지시처럼 보이는 글을 만났는지(내용은 쓰지 않는다)

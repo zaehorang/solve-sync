@@ -46,6 +46,7 @@ import {
   lineCount,
   normalizeOutput,
   offscreenLinesProblem,
+  positiveLineCount,
   answerShape,
   pageMatcher,
   parseSubmitCount,
@@ -110,6 +111,9 @@ export type PageOp =
       readonly contestProbId?: string;
       /** SWEA popup: click 순간 버튼이 속한 popup의 종류가 이것이어야 한다. */
       readonly popup?: { readonly kind: string; readonly rules: readonly PopupRule[] };
+      /** SWEA 화면 밖 줄 단계: click 순간 code를 가진 editor가 하나이고, 그 editor가 이 줄 수이며, 렌더 줄 수가
+       * 1 이상 이 값 미만이어야 한다. */
+      readonly offscreenLines?: number;
     }
   | { readonly op: "sweaContestProbId" }
   | { readonly op: "renderedLines" }
@@ -129,10 +133,38 @@ export function pageScript(arg: PageOp): unknown {
 
     return (solution.length > 0 ? solution : editors)[0]?.getModel() ?? null;
   };
-  const codeMirror = (): any => (doc.querySelector(".CodeMirror") as any)?.CodeMirror ?? null;
+  // CodeMirror instance가 붙은 host만 editor로 본다. 첫 `.CodeMirror`에 instance가 없어도 뒤의 editor를 찾는다.
+  const editorHosts = (): Element[] =>
+    [...doc.querySelectorAll(".CodeMirror")].filter((host) => typeof (host as any).CodeMirror?.getValue === "function");
+  const codeMirror = (): any => (editorHosts()[0] as any)?.CodeMirror ?? null;
+  // SWEA는 제품 bridge(`src/content/sweaEditorBridge.ts` `readSweaEditorCode`)와 같은 규칙으로 읽는다:
+  // 문서 순서로 첫 비어 있지 않은 instance. guard·hash가 확장이 commit할 바로 그 값을 본다.
+  const sweaCodeHosts = (): Element[] =>
+    editorHosts().filter((host) => {
+      const value = (host as any).CodeMirror.getValue();
+
+      return typeof value === "string" && value.length > 0;
+    });
+  // 화면 밖 줄 관찰: code를 가진 editor가 정확히 하나일 때만 그 host 안의 `.CodeMirror-line`을 센다. 둘 이상이면
+  // 어느 쪽이 제출 editor인지 page 밖에서 정할 수 없으므로 `null`(관찰 실패)이다.
+  const sweaRendered = (): { rendered: number; lines: number } | null => {
+    const hosts = sweaCodeHosts();
+
+    if (hosts.length !== 1) {
+      return null;
+    }
+
+    const value = String((hosts[0] as any).CodeMirror.getValue());
+
+    return { rendered: hosts[0]!.querySelectorAll(".CodeMirror-line").length, lines: value.split("\n").length };
+  };
   const text = (node: Element | null | undefined): string | null => (node as HTMLElement | null | undefined)?.innerText ?? null;
   const codeOf = (platform: CodingPlatform): string | null =>
-    platform === "leetcode" ? (solutionModel()?.getValue() ?? null) : (codeMirror()?.getValue() ?? null);
+    platform === "leetcode"
+      ? (solutionModel()?.getValue() ?? null)
+      : platform === "swea"
+        ? ((sweaCodeHosts()[0] as any)?.CodeMirror.getValue() ?? null)
+        : (codeMirror()?.getValue() ?? null);
   const languageOf = (platform: CodingPlatform): string | null => {
     if (platform === "leetcode") {
       return solutionModel()?.getLanguageId() ?? null;
@@ -310,6 +342,11 @@ export function pageScript(arg: PageOp): unknown {
             (m.query === undefined || url.searchParams.get(m.query.name) === m.query.value)
           );
         };
+        const offscreenOk = (lines: number): boolean => {
+          const seen = sweaRendered();
+
+          return seen !== null && seen.lines === lines && seen.rendered >= 1 && seen.rendered < lines;
+        };
         const popupKind = (): string => {
           const value = (text(button.closest(".popup_layer")) ?? "").replace(/\u00a0/gu, " ").trim();
           const rule = arg.popup?.rules.find(
@@ -331,7 +368,9 @@ export function pageScript(arg: PageOp): unknown {
                     ? "textarea"
                     : arg.contestProbId !== undefined && (doc.querySelector("input#contestProbId") as HTMLInputElement | null)?.value !== arg.contestProbId
                       ? "contestProbId"
-                      : null;
+                      : arg.offscreenLines !== undefined && !offscreenOk(arg.offscreenLines)
+                        ? "offscreen"
+                        : null;
 
         w.__egoGuard = reason === null ? { result: "passed" } : { result: "blocked", reason };
 
@@ -349,13 +388,10 @@ export function pageScript(arg: PageOp): unknown {
     }
     case "exists":
       return doc.querySelector(arg.selector) !== null;
-    case "renderedLines": {
-      // CodeMirror는 화면에 보이는 줄(과 약간의 여유)만 DOM에 그린다. 첫 editor host 안만 센다(`codeMirror()`와 같은 host).
+    case "renderedLines":
+      // CodeMirror는 화면에 보이는 줄(과 약간의 여유)만 DOM에 그린다. code를 가진 editor 하나의 host 안만 센다(`sweaRendered`).
       // 2026-08-26 풀사이클은 document 전체의 `.CodeMirror-line`을 셌고 123줄 중 29줄이었다.
-      const host = doc.querySelector(".CodeMirror");
-
-      return host === null ? null : host.querySelectorAll(".CodeMirror-line").length;
-    }
+      return sweaRendered()?.rendered ?? null;
     case "sweaContestProbId":
       // SWEA 풀이 page의 문제 식별자는 이 hidden input에만 있다(docs/platforms/SWEA.md).
       return (doc.querySelector("input#contestProbId") as HTMLInputElement | null)?.value ?? null;
@@ -626,9 +662,10 @@ export async function openProblem(page: EgoPage, platform: CodingPlatform, role:
   };
 }
 
-/** SWEA editor가 지금 DOM에 렌더한 줄 수. editor host가 없으면 `null`. 원문은 읽지 않는다. */
+/** SWEA editor가 지금 DOM에 렌더한 줄 수(양의 정수). code를 가진 editor가 하나가 아니거나 값이 양의 정수가 아니면
+ * `null`. 원문은 읽지 않는다. */
 export async function readRenderedLines(page: EgoPage): Promise<number | null> {
-  return run<number | null>(page, { op: "renderedLines" });
+  return positiveLineCount(await run<unknown>(page, { op: "renderedLines" }));
 }
 
 export async function readSubmitCount(page: EgoPage): Promise<{ used: number; max: number } | null> {
@@ -867,7 +904,7 @@ const SWEA_CONFIRM_CSS = '.popup_layer.show[data-ego-popup="submit-confirm"] .bt
  *
  * 누르기 전에 다시 본다: 확장 설정(지금 다시 읽은 값), 같은 확장·TaskSpace, 문제 page, 언어, editor hash,
  * Programmers `textarea#code`, SWEA는 dry-run(시작 전에 editor hash를 먼저 본다)과 제출횟수, 기준 Python 단계의
- * 화면 밖 줄(렌더 줄 수 < 넣은 줄 수, `SWEA_OFFSCREEN_STAGES`). 하나라도
+ * 화면 밖 줄(editor 줄 수 = 허가의 줄 수, 소비 직전 렌더 줄 수 < 넣은 줄 수, `SWEA_OFFSCREEN_STAGES`). 하나라도
  * 어긋나면 누르지 않고 throw한다. 소비는 잠금 안에서 상태 파일을 다시 읽어 한 번만 성공한다. 소비 기록은
  * 누르기 **전에** 상태 파일과 승인 파일에 쓴다 — 누른 뒤 죽어도 제출 수에 센다.
  *
@@ -938,16 +975,12 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
     throw new Error("제출하지 않는다: editor가 허가한 code가 아니다.");
   }
 
-  // SWEA 화면 밖 줄: 누르기 직전 렌더 줄 수를 제출 기록에 남긴다. 기준 Python 단계에서 화면 밖 줄이 없으면
-  // judge가 실패할 제출이라 허가를 쓰지 않고 멈춘다(SWEA는 횟수 상한이 있다).
-  const renderedLines = platform === "swea" ? await readRenderedLines(page) : null;
+  const offscreenStage = platform === "swea" && SWEA_OFFSCREEN_STAGES.includes(ticket.stage);
 
-  if (platform === "swea" && SWEA_OFFSCREEN_STAGES.includes(ticket.stage)) {
-    const problem = offscreenLinesProblem(renderedLines, ticket.lines);
-
-    if (problem !== null) {
-      throw new Error(`제출하지 않는다: ${problem}`);
-    }
+  // codeHash는 끝 개행·공백을 무시하므로 hash가 같아도 줄 수는 다를 수 있다. 화면 밖 줄 단계는 commit 줄 수를
+  // 허가의 줄 수로 판정하므로, editor의 실제 줄 수가 다르면 judge가 뒤늦게 실패할 제출이다. 허가를 쓰기 전에 멈춘다.
+  if (offscreenStage && lineCount(live.code) !== ticket.lines) {
+    throw new Error(`제출하지 않는다: editor 줄 수(${lineCount(live.code)})가 허가의 줄 수(${ticket.lines})와 다르다. code 파일 그대로 다시 넣는다.`);
   }
 
   if (platform === "programmers") {
@@ -974,6 +1007,20 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
 
   if (!(await run<boolean>(page, { op: "exists", selector: SUBMIT_BUTTON[platform].css }))) {
     throw new Error(`제출하지 않는다: 제출 버튼(${SUBMIT_BUTTON[platform].css})이 없다.`);
+  }
+
+  // SWEA 화면 밖 줄: 소비 직전(확장 확인의 GitHub 요청 뒤, 마지막 await)에 렌더 줄 수를 읽어 제출 기록에 남긴다.
+  // 기준 Python 단계에서 화면 밖 줄이 없으면 judge가 실패할 제출이라 허가를 쓰지 않고 멈춘다(SWEA는 횟수 상한이 있다).
+  // 그 밖의 SWEA 단계는 기록만 하므로 관찰이 실패해도 `null`로 남기고 제출을 막지 않는다.
+  // 이 값과 click 사이의 틈은 page 안 click guard(`offscreenLines`)가 click 순간 다시 본다.
+  const renderedLines = platform !== "swea" ? null : offscreenStage ? await readRenderedLines(page) : await readRenderedLines(page).catch(() => null);
+
+  if (offscreenStage) {
+    const problem = offscreenLinesProblem(renderedLines, ticket.lines);
+
+    if (problem !== null) {
+      throw new Error(`제출하지 않는다: ${problem}`);
+    }
   }
 
   const consumed = updateRunAndApproval<ReturnType<typeof consumeTicket>>(paths, grant.runId, (current, approval) => {
@@ -1008,7 +1055,8 @@ export async function submitForGrading(page: EgoPage, ext: EgoPage, grant: Submi
     language: expectedLanguage,
     matcher,
     textarea: platform === "programmers",
-    ...(platform === "swea" ? { contestProbId: EGO_PROBLEMS.swea[ticket.problem].pageKey } : {})
+    ...(platform === "swea" ? { contestProbId: EGO_PROBLEMS.swea[ticket.problem].pageKey } : {}),
+    ...(offscreenStage ? { offscreenLines: ticket.lines } : {})
   };
 
   // guard는 소비에 성공한 호출만 단다. 같은 허가로 겹친 다른 호출이 page의 guard를 건드리지 못한다.

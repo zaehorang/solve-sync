@@ -23,21 +23,33 @@ export function lineCount(text: string): number {
   return text.split("\n").length;
 }
 
+/** 렌더 줄 수로 받을 수 있는 값(양의 정수)이면 그 값, 아니면 `null`. page 관찰, 제출 기록, judge가 함께 쓴다.
+ *
+ * 0도 `null`이다 — selector(`.CodeMirror-line`)가 낡으면 늘 0이 나온다. 문자열·소수·NaN은 page나 상태 파일이
+ * 숫자가 아닌 값을 준 것이라, 비교가 모두 거짓이 되어 단언이 조용히 참이 되는 것을 막는다. */
+export function positiveLineCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+}
+
 /** SWEA 화면 밖 줄 단언(1): 제출 직전 editor가 렌더한 줄 수가 넣은 줄 수보다 적은가. 아니면 그 사유.
  *
- * 전부 렌더되면 MAIN world bridge가 화면 밖 줄까지 읽는다는 전제가 검증되지 않은 채 통과한다. 0줄도 통과가
- * 아니다 — selector(`.CodeMirror-line`)가 낡으면 늘 0이 나와 이 단언이 조용히 참이 된다. */
-export function offscreenLinesProblem(renderedLines: number | null | undefined, lines: number): string | null {
+ * 전부 렌더되면 MAIN world bridge가 화면 밖 줄까지 읽는다는 전제가 검증되지 않은 채 통과한다. 0줄이나 숫자가
+ * 아닌 값도 통과가 아니다(`positiveLineCount`). */
+export function offscreenLinesProblem(renderedLines: unknown, lines: number): string | null {
   if (renderedLines === undefined || renderedLines === null) {
-    return "제출 직전 editor의 렌더 줄 수 기록이 없다(.CodeMirror-line을 읽지 못했다)";
+    return "제출 직전 editor의 렌더 줄 수 기록이 없다(.CodeMirror-line을 읽지 못했거나 code를 가진 editor가 하나가 아니다)";
   }
 
-  if (renderedLines <= 0) {
-    return `제출 직전 렌더 줄 수가 ${renderedLines}이다. .CodeMirror-line selector가 낡았을 수 있다`;
+  const rendered = positiveLineCount(renderedLines);
+
+  if (rendered === null) {
+    const shown = typeof renderedLines === "number" ? String(renderedLines) : typeof renderedLines;
+
+    return `제출 직전 렌더 줄 수가 양의 정수가 아니다(${shown}). .CodeMirror-line selector가 낡았을 수 있다`;
   }
 
-  if (renderedLines >= lines) {
-    return `editor가 전체 ${lines}줄 중 ${renderedLines}줄을 렌더해 화면 밖 줄이 없다. 검증용 풀이(e2e/fixtures/solutions/swea.accepted.py)가 짧아 화면 밖 줄을 검증하지 못한다 — 풀이를 늘린다`;
+  if (rendered >= lines) {
+    return `editor가 전체 ${lines}줄 중 ${rendered}줄을 렌더해 화면 밖 줄이 없다. 검증용 풀이(e2e/fixtures/solutions/swea.accepted.py)가 짧아 화면 밖 줄을 검증하지 못한다 — 풀이를 늘린다`;
   }
 
   return null;

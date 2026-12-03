@@ -19,7 +19,7 @@
 import type { ExtensionObservation, JudgedRecord, RunState, StageObservation, SubmissionRecord, SubmitTicket } from "./runState";
 import type { Approval, ApprovalSubmission } from "./stateStore";
 import { EGO_PROBLEMS, STAGE_PLAN, STAGES, SUBMIT_CAP, type Stage } from "./stages";
-import { codeHash, lineCount } from "./submitLogic";
+import { codeHash, lineCount, positiveLineCount } from "./submitLogic";
 
 /** 발급에서 소비까지 허용하는 시간. 제출 직전 확인이 오래된 확인이 되지 않게 짧게 둔다. */
 export const TICKET_TTL_MS = 5 * 60_000;
@@ -259,8 +259,8 @@ export interface ConsumeInput {
   readonly extension: ExtensionObservation;
   /** SWEA만: 지금 page의 `제출횟수 N/99`. */
   readonly sweaCount: { readonly used: number; readonly max: number } | null;
-  /** SWEA만: 누르기 직전 editor가 렌더한 `.CodeMirror-line` 수. 제출 기록에 그대로 남긴다. */
-  readonly renderedLines?: number | null;
+  /** SWEA만: 소비 직전 editor가 렌더한 `.CodeMirror-line` 수. 양의 정수만 기록하고 그 밖은 `null`로 남긴다. */
+  readonly renderedLines?: unknown;
   readonly approval: Approval | null;
   readonly now: Date;
 }
@@ -340,7 +340,7 @@ export function consumeTicket(
     ticketId: ticket.id,
     codeHash: ticket.codeHash,
     lines: ticket.lines,
-    ...(input.renderedLines === undefined ? {} : { renderedLines: input.renderedLines }),
+    ...(input.renderedLines === undefined ? {} : { renderedLines: positiveLineCount(input.renderedLines) }),
     submittedAt: input.now.toISOString()
   };
   const approvalSubmission: ApprovalSubmission = { ...submission, runId: state.runId, problemId };

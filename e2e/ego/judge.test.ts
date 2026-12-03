@@ -455,6 +455,23 @@ describe("judgeStage: SWEA 화면 밖 줄", () => {
     expect(summarize(checks).ok).toBe(false);
   });
 
+  it.each<[string, unknown]>([
+    ["문자열", "unknown"],
+    ["숫자 문자열", "2"],
+    ["소수", 1.5],
+    ["음수", -1]
+  ])("렌더 줄 수 기록이 양의 정수가 아니면(%s) 통과가 아니다", async (_name, rendered) => {
+    const { deps } = simulate("swea", stageSteps["accepted-primary"]);
+    const checks = await judgeStage(
+      deps,
+      submittedState("swea", "accepted-primary", { renderedLines: rendered as number }),
+      inputFor("accepted-primary")
+    );
+
+    expect(checks.find((check) => check.name === `${OFFSCREEN}: 제출 직전 렌더 줄 수 < 넣은 줄 수`)).toMatchObject({ pass: false });
+    expect(summarize(checks).ok).toBe(false);
+  });
+
   it("렌더 줄 수가 0이면(selector가 낡았을 수 있다) 통과가 아니다", async () => {
     const { deps } = simulate("swea", stageSteps["accepted-primary"]);
     const checks = await judgeStage(deps, submittedState("swea", "accepted-primary", { renderedLines: 0 }), inputFor("accepted-primary"));

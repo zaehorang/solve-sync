@@ -46,7 +46,13 @@ class DomPage implements EgoPage {
   async url(): Promise<string> {
     return location.href;
   }
+  /** 이 op의 evaluate는 page 안 오류처럼 reject한다. */
+  failOps = new Set<string>();
   async evaluate<A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> {
+    if (this.failOps.has((arg as { op?: string }).op ?? "")) {
+      throw new Error(`evaluate 실패: ${(arg as { op: string }).op}`);
+    }
+
     const result = (await fn(arg)) as Awaited<R>;
 
     this.onEvaluate?.(arg);
@@ -148,6 +154,13 @@ function attachCodeMirror(): void {
       editor.value = value;
     }
   };
+}
+
+/** 첫(또는 `index`번째) `.CodeMirror` host가 지금 DOM에 그린 줄을 `n`개로 바꾼다. 가상 스크롤이 줄을 더 그린 것을 흉내 낸다. */
+function renderLines(n: number, index = 0): void {
+  const host = document.querySelectorAll(".CodeMirror")[index]!;
+
+  host.innerHTML = `<div class="CodeMirror-code">${'<pre class="CodeMirror-line"></pre>'.repeat(n)}</div>`;
 }
 
 /** SWEA 풀이 page 뼈대(`docs/platforms/SWEA.md`, A2 조작 기록). */
@@ -529,6 +542,110 @@ describe("blocker 6: 실제 결과가 없으면 관찰 실패다", () => {
 
     await runStage(page, ext, grant).catch(() => undefined);
     expect(stageObservationProblem(readRunState(paths.stateDir, runId), "run")).not.toBeNull();
+  });
+});
+
+describe("PR #141 리뷰 재현: SWEA 화면 밖 줄", () => {
+  const submissionsOf = (runId: string) => readRunState(paths.stateDir, runId).submissions ?? [];
+
+  it("P1: 렌더 줄 수를 읽은 뒤 확장 확인(GitHub 요청) 사이에 전부 렌더되면 허가를 쓰지 않고 누르지 않는다", async () => {
+    buildSwea();
+
+    const page = new DomPage();
+    const ext = new FakeExt();
+    const { runId, grant } = seed("swea");
+
+    await page.goto(SWEA_URL);
+    sweaRunProduces(page, "#1 3");
+    ext.onMessage = (type) => {
+      if (type === "github:branches:list") {
+        renderLines(3);
+      }
+    };
+
+    await expect(submitForGrading(page, ext, grant)).rejects.toThrow("화면 밖 줄이 없다");
+    expect(graded).toEqual([]);
+    expect(submissionsOf(runId)).toEqual([]);
+  });
+
+  it("P1: 소비 뒤 채점 확인 click 순간에 전부 렌더돼 있으면 guard가 막는다(허가는 쓴 것으로 센다, ADR 0049)", async () => {
+    buildSwea();
+
+    const page = new DomPage();
+    const { runId, grant } = seed("swea");
+
+    await page.goto(SWEA_URL);
+    sweaRunProduces(page, "#1 3");
+    document.querySelector("#btnf_proposal")!.addEventListener("click", () => renderLines(3));
+
+    await expect(submitForGrading(page, new FakeExt(), grant)).rejects.toThrow("guard");
+    expect(graded).toEqual([]);
+    expect(submissionsOf(runId)).toHaveLength(1);
+  });
+
+  it("P2: 첫 .CodeMirror에 instance가 없어도 제품 bridge처럼 code가 있는 editor를 쓴다", async () => {
+    buildSwea();
+    document.body.insertAdjacentHTML("afterbegin", '<div class="CodeMirror"><div class="CodeMirror-code"><pre class="CodeMirror-line"></pre></div></div>');
+
+    const page = new DomPage();
+    const { grant } = seed("swea");
+
+    await page.goto(SWEA_URL);
+    sweaRunProduces(page, "#1 3");
+
+    const receipt = await submitForGrading(page, new FakeExt(), grant);
+
+    expect(graded).toEqual([CODE]);
+    expect(receipt.renderedLines).toBe(2);
+  });
+
+  it("P2: code를 가진 editor가 둘이면 어느 쪽 렌더 줄 수인지 정할 수 없어 허가를 쓰지 않고 누르지 않는다", async () => {
+    buildSwea();
+    document.body.insertAdjacentHTML("beforeend", '<div class="CodeMirror"></div>');
+    renderLines(3, 1);
+    (document.querySelectorAll(".CodeMirror")[1] as unknown as { CodeMirror: object }).CodeMirror = { getValue: () => editor.value, setValue: () => undefined };
+
+    const page = new DomPage();
+    const { runId, grant } = seed("swea");
+
+    await page.goto(SWEA_URL);
+    sweaRunProduces(page, "#1 3");
+
+    await expect(submitForGrading(page, new FakeExt(), grant)).rejects.toThrow("제출하지 않는다");
+    expect(graded).toEqual([]);
+    expect(submissionsOf(runId)).toEqual([]);
+  });
+
+  it("P2: 허가의 줄 수와 editor의 실제 줄 수가 다르면(끝 개행) hash가 같아도 허가를 쓰지 않고 누르지 않는다", async () => {
+    buildSwea();
+
+    const page = new DomPage();
+    const { runId, grant } = seed("swea");
+
+    // 허가는 끝 개행이 있는 3줄 code로, editor는 개행 없는 2줄을 전부 렌더한 상태다. codeHash는 끝 개행을 무시한다.
+    editor.value = CODE.trimEnd();
+    await page.goto(SWEA_URL);
+    sweaRunProduces(page, "#1 3");
+
+    await expect(submitForGrading(page, new FakeExt(), grant)).rejects.toThrow("줄 수");
+    expect(graded).toEqual([]);
+    expect(submissionsOf(runId)).toEqual([]);
+  });
+
+  it("P3: 기준 단계 밖(wrong)은 렌더 줄 수 관찰이 실패해도 제출을 막지 않고 null로 남긴다", async () => {
+    buildSwea();
+
+    const page = new DomPage();
+    const { runId, grant } = seed("swea", "wrong");
+
+    editor.value = WRONG;
+    page.failOps.add("renderedLines");
+    await page.goto(SWEA_URL);
+    sweaRunProduces(page, "#1 4");
+
+    await submitForGrading(page, new FakeExt(), grant).catch(() => undefined);
+    expect(graded).toEqual([WRONG]);
+    expect(submissionsOf(runId).find((record) => record.stage === "wrong")?.renderedLines ?? null).toBeNull();
   });
 });
 

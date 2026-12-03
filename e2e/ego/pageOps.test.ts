@@ -53,7 +53,7 @@ class FakePage implements EgoPage {
   rateLimit = { fresh: false, running: false };
   textarea: string | null = null;
   /** SWEA editor가 DOM에 그린 `.CodeMirror-line` 수. `null`이면 editor host가 없다. */
-  renderedLines: number | null = 1;
+  renderedLines: unknown = 1;
   verdictText: string | null = null;
   /** 설정하면 `leetcodeVerdictTexts`가 이 목록을 그대로 돌려준다(여러 h3 후보). */
   verdictTexts: string[] | null = null;
@@ -456,7 +456,8 @@ describe("submitForGrading", () => {
   });
 
   it("SWEA 기준 Python 단계에서 전부 렌더됐거나 렌더 줄 수를 읽지 못하면 허가를 쓰지 않고 누르지 않는다", async () => {
-    for (const rendered of [3, 0, null]) {
+    // 1.5·"2"·NaN은 page가 숫자 아닌 값을 돌려준 경우다. 양의 정수가 아니면 읽지 못한 것으로 본다.
+    for (const rendered of [3, 0, null, 1.5, "2", Number.NaN]) {
       const { runId, grant } = seed("swea");
       const page = new FakePage("swea", { code: CODE, language: "Y", url: SWEA_URL }, read(runId));
 
