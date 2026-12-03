@@ -10,11 +10,16 @@ describe("background entry", () => {
 
   it("registers service worker lifecycle and runtime listeners at module top level", async () => {
     const onInstalledAddListener = vi.fn();
+    const onStartupAddListener = vi.fn();
     const onMessageAddListener = vi.fn();
+    const setAccessLevel = vi.fn(async () => undefined);
     vi.stubGlobal("chrome", {
       runtime: {
         onInstalled: {
           addListener: onInstalledAddListener
+        },
+        onStartup: {
+          addListener: onStartupAddListener
         },
         onMessage: {
           addListener: onMessageAddListener
@@ -24,7 +29,7 @@ describe("background entry", () => {
         lastError: undefined
       },
       storage: {
-        local: createMemoryStorageArea()
+        local: { ...createMemoryStorageArea(), setAccessLevel }
       },
       tabs: {
         sendMessage: vi.fn(),
@@ -37,7 +42,64 @@ describe("background entry", () => {
     expect(onInstalledAddListener).toHaveBeenCalledTimes(1);
     expect(onMessageAddListener).toHaveBeenCalledTimes(1);
   });
+
+  it("restricts chrome.storage.local to trusted contexts on every service worker start", async () => {
+    const setAccessLevel = vi.fn(async () => undefined);
+    const onStartupAddListener = vi.fn();
+    stubChrome({ setAccessLevel, onStartupAddListener });
+
+    await import("./index");
+
+    // top level에서 부르므로 service worker가 깨어날 때마다 다시 적용된다.
+    expect(setAccessLevel).toHaveBeenCalledWith({ accessLevel: "TRUSTED_CONTEXTS" });
+    // 브라우저 시작 때 service worker를 깨워 content script보다 먼저 적용되게 한다.
+    expect(onStartupAddListener).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps registering the runtime listener when the access level change fails", async () => {
+    const onMessageAddListener = vi.fn();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stubChrome({
+      setAccessLevel: vi.fn(async () => {
+        throw new Error("Access level change failed.");
+      }),
+      onMessageAddListener
+    });
+
+    await import("./index");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onMessageAddListener).toHaveBeenCalledTimes(1);
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
 });
+
+function stubChrome(options: {
+  setAccessLevel: () => Promise<undefined>;
+  onStartupAddListener?: ReturnType<typeof vi.fn>;
+  onMessageAddListener?: ReturnType<typeof vi.fn>;
+}): void {
+  vi.stubGlobal("chrome", {
+    runtime: {
+      onInstalled: { addListener: vi.fn() },
+      onStartup: { addListener: options.onStartupAddListener ?? vi.fn() },
+      onMessage: { addListener: options.onMessageAddListener ?? vi.fn() },
+      sendMessage: vi.fn(),
+      openOptionsPage: vi.fn(),
+      lastError: undefined
+    },
+    storage: {
+      local: { ...createMemoryStorageArea(), setAccessLevel: options.setAccessLevel },
+      session: createMemoryStorageArea()
+    },
+    tabs: {
+      sendMessage: vi.fn(),
+      create: vi.fn()
+    }
+  });
+}
 
 function createMemoryStorageArea(seed: Record<string, unknown> = {}): StorageAreaAdapter {
   let data = cloneRecord(seed);

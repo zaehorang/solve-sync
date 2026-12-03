@@ -53,7 +53,7 @@
 | 0047 | [제품과 저장소 이름을 solve-sync로 통일한다](0047-solve-sync-brand-and-repository-rename.md) | Accepted |
 | 0048 | [실제 제출 검증은 Playwright 풀사이클 대신 ego 브라우저 QA로 한다](0048-ego-qa-for-live-submission-verification.md) | Accepted (일부는 0049) |
 | 0049 | [ego QA의 채점 제출은 승인 파일과 제출 허가를 거친 스크립트만 한다](0049-ego-qa-submissions-through-approval-and-ticket.md) | Accepted |
-| 0050 | [background는 runtime message를 발신 context별로 받아 준다](0050-sender-scoped-runtime-messages.md) | Accepted |
+| 0050 | [background는 runtime message를 발신 context별로 받아 주고 storage를 trusted context로 제한한다](0050-sender-scoped-runtime-messages.md) | Accepted |
 
 ## 번호 구멍
 
@@ -67,8 +67,8 @@ harness validation과 dirty recovery 정책을 다뤘다. 자동화 orchestratio
 
 | # | 제목 | 현재 상태 |
 |---|---|---|
-| 0031 | trusted storage and sender-scoped runtime ingress | sender 검증은 새 번호 0050으로 다시 정해 구현했다. trusted storage 부분은 미구현 |
+| 0031 | trusted storage and sender-scoped runtime ingress | 새 번호 0050으로 다시 정해 구현했다(sender 검증, `chrome.storage.local` trusted context 제한) |
 | 0032 | alarm-backed retry retention and explicit local deletion | 미구현. `chrome.alarms` 사용처가 없다 |
 | 0033 | reproducible GitHub preview release pipeline | 미구현 |
 
-세 결정 모두 **여전히 유효한 문제 제기다.** 다시 다루기로 하면 새 번호로 쓴다. 0031의 sender 검증은 0050이 다시 정했다.
+세 결정 모두 **여전히 유효한 문제 제기다.** 다시 다루기로 하면 새 번호로 쓴다. 0031은 0050이 다시 정했다.

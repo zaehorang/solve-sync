@@ -13,7 +13,7 @@ solve-sync는 LeetCode, Programmers, SWEA에서 Accepted 된 풀이를 사용자
 
 ## 저장과 보관
 
-GitHub access token과 refresh token, 설정, Sync History, 중복 처리 상태와 Retry Bundle은 Chrome 확장 프로그램의 local storage에 저장됩니다. Chrome 확장 프로그램 저장소는 디스크 암호화 저장소가 아니므로 공유 컴퓨터와 Chrome 프로필 접근에 주의하세요. Device Flow 진행 중의 device code는 extension session storage에만 저장하며 완료, 거부, 만료 또는 연결 해제 시 삭제합니다.
+GitHub access token과 refresh token, 설정, Sync History, 중복 처리 상태와 Retry Bundle은 Chrome 확장 프로그램의 local storage에 저장됩니다. Chrome 확장 프로그램 저장소는 디스크 암호화 저장소가 아니므로 공유 컴퓨터와 Chrome 프로필 접근에 주의하세요. Device Flow 진행 중의 device code는 extension session storage에만 저장하며 완료, 거부, 만료 또는 연결 해제 시 삭제합니다. 두 저장소는 확장 프로그램 화면과 service worker만 읽을 수 있고, 문제 페이지에서 도는 content script는 직접 접근할 수 없습니다.
 
 Retry Bundle에는 Accepted solution code가 임시로 들어갈 수 있습니다. Retry Bundle은 최대 20개, 최대 7일 보관하며 성공적으로 재시도하면 삭제합니다. Sync History는 최근 20개를 보관합니다. 중복 처리 기록은 최대 100개, 최대 7일 보관합니다.
 
@@ -47,7 +47,7 @@ The extension processes GitHub App access and refresh tokens, expiry times, mini
 
 ## Storage and retention
 
-GitHub tokens, settings, Sync History, deduplication state, and Retry Bundles are stored in Chrome extension local storage. Extension storage is not an encrypted vault; take care with shared computers and access to your Chrome profile. A pending Device Flow device code is stored only in extension session storage and removed on completion, denial, expiry, or disconnect.
+GitHub tokens, settings, Sync History, deduplication state, and Retry Bundles are stored in Chrome extension local storage. Extension storage is not an encrypted vault; take care with shared computers and access to your Chrome profile. A pending Device Flow device code is stored only in extension session storage and removed on completion, denial, expiry, or disconnect. Both storage areas are readable only by the extension pages and service worker; the content script running on problem pages cannot access them directly.
 
 A Retry Bundle may temporarily contain accepted solution code. Up to 20 bundles are retained for at most 7 days, and a bundle is removed after a successful retry. Sync History retains the latest 20 entries. Deduplication records retain up to 100 entries for at most 7 days.
 

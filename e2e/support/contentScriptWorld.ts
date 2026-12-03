@@ -21,6 +21,8 @@ const BLANK_PLATFORM_HTML =
 export interface ContentScriptWorld {
   readonly page: Page;
   send<T>(message: unknown): Promise<RuntimeResponse<T>>;
+  /** content script world에서 식을 평가한다. Promise면 기다리고 값으로 돌려준다. */
+  evaluate<T>(expression: string): Promise<T>;
 }
 
 /** `url`의 Coding Platform page를 빈 page로 띄우고 content script world를 잡는다.
@@ -54,26 +56,30 @@ export async function openContentScriptWorld(
   const cdp = await extension.context.newCDPSession(page);
   const contextId = await findExtensionIsolatedWorld(cdp, extensionId);
 
+  const evaluate = async <T>(expression: string): Promise<T> => {
+    const result = await cdp.send("Runtime.evaluate", {
+      expression,
+      contextId,
+      awaitPromise: true,
+      returnByValue: true
+    });
+
+    if (result.exceptionDetails !== undefined) {
+      throw new Error(
+        `content script world에서 평가하지 못했다: ${
+          result.exceptionDetails.exception?.description ?? result.exceptionDetails.text
+        }`
+      );
+    }
+
+    return result.result.value as T;
+  };
+
   return {
     page,
-    async send<T>(message: unknown): Promise<RuntimeResponse<T>> {
-      const result = await cdp.send("Runtime.evaluate", {
-        expression: `chrome.runtime.sendMessage(${JSON.stringify(message)})`,
-        contextId,
-        awaitPromise: true,
-        returnByValue: true
-      });
-
-      if (result.exceptionDetails !== undefined) {
-        throw new Error(
-          `content script world에서 메시지를 보내지 못했다: ${
-            result.exceptionDetails.exception?.description ?? result.exceptionDetails.text
-          }`
-        );
-      }
-
-      return result.result.value as RuntimeResponse<T>;
-    }
+    evaluate,
+    send: <T>(message: unknown) =>
+      evaluate<RuntimeResponse<T>>(`chrome.runtime.sendMessage(${JSON.stringify(message)})`)
   };
 }
 

@@ -122,6 +122,7 @@ Content script는 문제 페이지에서 Accepted 감지, Coding Platform source
 ## MV3 Service Worker 제약
 - Background service worker는 언제든 suspend될 수 있으므로 진행 상태를 memory에만 두면 안 된다.
 - settings, in-flight lock, processed Sync Deduplication Key, Sync History, Retry Bundle은 `chrome.storage.local`에 저장하고 재시작 후 복구 가능해야 한다.
+- `chrome.storage.local`은 trusted context(service worker, popup, options)만 읽고 쓴다. background가 시작할 때마다 `setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })`를 부르고, 실패하면 보고만 하고 계속 진행한다. content script는 storage에 직접 닿지 않고 `settings:read` message로만 설정을 읽는다([ADR 0050](adr/0050-sender-scoped-runtime-messages.md)).
 - service worker wake-up 후 storage를 다시 읽어 현재 요청을 판단한다.
 - 중복 방지는 memory cache가 아니라 storage에 저장된 processed Sync Deduplication Key와 in-flight Sync Deduplication Key를 기준으로 한다.
 

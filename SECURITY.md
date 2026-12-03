@@ -42,7 +42,7 @@ Issue, screenshot, logs, sample payload에 다음 값을 포함하지 마세요.
 ## Security Notes
 
 - solve-sync는 별도 backend server를 운영하지 않습니다.
-- GitHub access/refresh token과 Retry Bundle code는 Chrome extension local storage에 저장될 수 있습니다. Device Flow pending state는 session storage에 저장됩니다.
+- GitHub access/refresh token과 Retry Bundle code는 Chrome extension local storage에 저장될 수 있습니다. Device Flow pending state는 session storage에 저장됩니다. 두 storage 모두 확장 page와 service worker만 읽을 수 있고, Coding Platform page에서 도는 content script는 직접 읽거나 쓸 수 없습니다.
 - GitHub write는 사용자가 선택한 Sync Repository와 Sync Branch로 제한됩니다.
 - Content script는 GitHub API를 직접 호출하지 않습니다.
 - 지원 Coding Platform의 문제 설명 전문은 저장하지 않습니다.

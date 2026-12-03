@@ -85,6 +85,64 @@ test("tab이 없는 toolbar popup의 정상 message는 통과한다", async () =
   }
 });
 
+test("content script는 chrome.storage.local을 직접 읽고 쓸 수 없다", async () => {
+  // background가 시작할 때 local storage를 trusted context로 제한한다(ADR 0050).
+  // 막히지 않으면 content script를 장악한 쪽이 GitHub token을 읽고 설정을 바꾼다.
+  const driver = DRIVERS[0];
+
+  if (driver === undefined) {
+    throw new Error("드라이버가 없다.");
+  }
+
+  const extension = await loadExtension();
+
+  try {
+    const page = await openExtensionPage(extension);
+
+    // 확장 page의 정상 storage 사용은 그대로다.
+    await page.evaluate(() =>
+      (globalThis as unknown as {
+        chrome: { storage: { local: { set(items: object): Promise<void> } } };
+      }).chrome.storage.local.set({ senderSpecProbe: "seeded-by-extension-page" })
+    );
+
+    const contentScript = await openContentScriptWorld(extension, driver.fixture().url);
+    const observed = await contentScript.evaluate<{
+      read: string;
+      write: string;
+    }>(`(async () => {
+      const attempt = async (operation) => {
+        try {
+          const value = await operation();
+          return "allowed:" + JSON.stringify(value ?? null);
+        } catch (error) {
+          return "rejected";
+        }
+      };
+      return {
+        read: await attempt(() => chrome.storage.local.get("senderSpecProbe")),
+        write: await attempt(() =>
+          chrome.storage.local.set({ senderSpecProbe: "written-by-content-script" })
+        )
+      };
+    })()`);
+
+    expect(observed).toEqual({ read: "rejected", write: "rejected" });
+
+    const stored = await page.evaluate(async () =>
+      (
+        await (globalThis as unknown as {
+          chrome: { storage: { local: { get(key: string): Promise<Record<string, unknown>> } } };
+        }).chrome.storage.local.get("senderSpecProbe")
+      ).senderSpecProbe
+    );
+
+    expect(stored).toBe("seeded-by-extension-page");
+  } finally {
+    await extension.close();
+  }
+});
+
 for (const driver of DRIVERS) {
   test(`${driver.platform} content script의 settings:read는 통과하고 settings:write는 거부된다`, async () => {
     const extension = await loadExtension();

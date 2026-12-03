@@ -8,7 +8,8 @@ import {
   RETRY_BUNDLE_TTL_MS,
   SYNC_HISTORY_LIMIT,
   createExtensionStorage,
-  type StorageAreaAdapter
+  type StorageAreaAdapter,
+  restrictStorageToTrustedContexts
 } from "./storage";
 import {
   DEFAULT_SETTINGS_STATE,
@@ -751,3 +752,50 @@ function cloneValue<T>(value: T): T {
 
   return JSON.parse(JSON.stringify(value)) as T;
 }
+
+describe("restrictStorageToTrustedContexts", () => {
+  it("restricts the storage area to trusted contexts", async () => {
+    const calls: unknown[] = [];
+    const errors: unknown[] = [];
+
+    const restricted = await restrictStorageToTrustedContexts(
+      {
+        setAccessLevel: async (options) => {
+          calls.push(options);
+        }
+      },
+      (message, error) => errors.push([message, error])
+    );
+
+    expect(restricted).toBe(true);
+    expect(calls).toEqual([{ accessLevel: "TRUSTED_CONTEXTS" }]);
+    expect(errors).toEqual([]);
+  });
+
+  it("reports a rejected access level change without throwing", async () => {
+    const errors: unknown[] = [];
+
+    const restricted = await restrictStorageToTrustedContexts(
+      {
+        setAccessLevel: async () => {
+          throw new Error("Access level change failed.");
+        }
+      },
+      (message, error) => errors.push([message, error])
+    );
+
+    expect(restricted).toBe(false);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("reports a browser without setAccessLevel without throwing", async () => {
+    const errors: unknown[] = [];
+
+    const restricted = await restrictStorageToTrustedContexts({}, (message, error) =>
+      errors.push([message, error])
+    );
+
+    expect(restricted).toBe(false);
+    expect(errors).toHaveLength(1);
+  });
+});
