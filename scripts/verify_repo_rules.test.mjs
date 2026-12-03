@@ -184,3 +184,168 @@ describe("ADR 목록", () => {
     expect(violations(adrRepo({ holes: ["0002"] }), rule)).toEqual([expect.stringContaining("\"번호 구멍\"에 적힌 번호")]);
   });
 });
+
+describe("Node 하한", () => {
+  const rule = "Node 하한";
+  // 실제 workflow처럼 jobs.<id>.steps[] 아래에 setup-node를 둔다. job마다 with 줄을 준다.
+  // null이면 그 job의 setup-node에서 with를 뺀다.
+  const workflow = (...withLines) =>
+    [
+      "name: CI",
+      "on: pull_request",
+      "jobs:",
+      ...withLines.flatMap((lines, n) => [
+        `  job${n + 1}:`,
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@v6",
+        "      - name: Node.js 설정",
+        "        uses: actions/setup-node@v6",
+        ...(lines === null ? [] : ["        with:", ...lines.map((line) => `          ${line}`)]),
+        "      - run: npm ci"
+      ])
+    ].join("\n");
+  const nodeRepo = (engines, ciText) =>
+    repo({
+      "package.json": JSON.stringify(engines === undefined ? {} : { engines: { node: engines } }),
+      ...(ciText === undefined ? {} : { ".github/workflows/ci.yml": ciText })
+    });
+
+  it("두 job의 setup-node가 모두 하한과 같으면 통과한다. 따옴표 키·값과 주석은 무시한다", () => {
+    const ci = workflow(["node-version: 24", "cache: npm"], ['"node-version": \'24\' # 하한', "cache: npm"]);
+    expect(violations(nodeRepo(">=24", ci), rule)).toEqual([]);
+  });
+
+  it("두 번째 job에 따옴표 키로 다른 버전을 적으면 잡는다", () => {
+    const ci = workflow(["node-version: 24"], ['"node-version": 22']);
+    expect(violations(nodeRepo(">=24", ci), rule)).toEqual([expect.stringContaining("(job job2)의 node-version은 22인데")]);
+  });
+
+  it("한 job의 setup-node에 node-version이 없으면 다른 job이 맞아도 잡는다", () => {
+    expect(violations(nodeRepo(">=24", workflow(["node-version: 24"], ["cache: npm"])), rule)).toEqual([
+      expect.stringContaining("(job job2)의 actions/setup-node에 with.node-version이 없다")
+    ]);
+    expect(violations(nodeRepo(">=24", workflow(["node-version: 24"], null)), rule)).toEqual([
+      expect.stringContaining("(job job2)의 actions/setup-node에 with.node-version이 없다")
+    ]);
+  });
+
+  it("sequence를 steps와 같은 열에 써도 step을 찾는다", () => {
+    const ci = ["jobs:", "  a:", "    steps:", "    - uses: actions/setup-node@v6", "      with:", "        node-version: 22"].join("\n");
+    expect(violations(nodeRepo(">=24", ci), rule)).toEqual([expect.stringContaining("node-version은 22인데")]);
+  });
+
+  it("flow style with는 해석하지 않고 잡는다", () => {
+    const ci = ["jobs:", "  a:", "    steps:", "      - uses: actions/setup-node@v6", "        with: { node-version: 24 }"].join("\n");
+    expect(violations(nodeRepo(">=24", ci), rule)).toEqual([expect.stringContaining("flow style")]);
+  });
+
+  it("engines 하한만 올리고 ci.yml을 두면 모든 job을 잡는다", () => {
+    expect(violations(nodeRepo(">=26", workflow(["node-version: 24"], ["node-version: 24"])), rule)).toHaveLength(2);
+  });
+
+  it("engines가 없거나 >= 하나가 아니면 잡는다", () => {
+    const ci = workflow(["node-version: 24"]);
+    expect(violations(nodeRepo(undefined, ci), rule)).toEqual([expect.stringContaining("engines.node")]);
+    expect(violations(nodeRepo("^24 || ^26", ci), rule)).toEqual([expect.stringContaining("engines.node")]);
+  });
+
+  it("ci.yml이 없거나 setup-node step이 없으면 잡는다", () => {
+    expect(violations(nodeRepo(">=24"), rule)).toEqual([expect.stringContaining("ci.yml가 없다")]);
+    expect(violations(nodeRepo(">=24", "jobs: {}"), rule)).toEqual([expect.stringContaining("setup-node step이 없다")]);
+  });
+
+  it("workflows 폴더가 symlink면 ci.yml을 읽지 않고 잡는다", () => {
+    const outside = repo({ "ci.yml": workflow(["node-version: 24"]) });
+    const root = nodeRepo(">=24");
+    mkdirSync(join(root, ".github"));
+    symlinkSync(outside, join(root, ".github/workflows"));
+    expect(violations(root, rule)).toEqual([expect.stringContaining(".github/workflows이 symlink")]);
+  });
+
+  // checkout 뒤에 setup-node를 두고, 그 step의 여는 줄들만 바꿔 끼운다.
+  const twoSteps = (...head) =>
+    [
+      "jobs:",
+      "  a:",
+      "    steps:",
+      "      - uses: actions/checkout@v6",
+      ...head,
+      "        uses: actions/setup-node@v6",
+      "        with:",
+      "          node-version: 22",
+      "      - run: npm ci"
+    ].join("\n");
+
+  it.each([
+    ["`-`만 있는 줄", ["      -", "        name: Node.js 설정"]],
+    ["`-` 뒤 공백 두 칸", ["      -  name: Node.js 설정"]],
+    ["`-` 뒤 주석", ["      - # Node.js", "        name: Node.js 설정"]],
+    ["`-` 뒤 공백 두 칸과 주석", ["      -  # Node.js", "        name: Node.js 설정"]]
+  ])("%s로 연 step도 본다", (_, head) => {
+    // `-  name:`은 같은 step의 다음 키도 같은 열이어야 YAML이다.
+    const ci = twoSteps(...head).split("\n");
+    if (head[0].startsWith("      -  ")) for (const i of [5, 6]) ci[i] = ` ${ci[i]}`;
+    if (head[0].startsWith("      -  ")) ci[7] = ` ${ci[7]}`;
+    expect(violations(nodeRepo(">=24", ci.join("\n")), rule)).toEqual([expect.stringContaining("(job a)의 node-version은 22인데")]);
+  });
+
+  // 읽을 수 있고 하한과 같은 job1 옆에 job2를 붙인다. job2를 건너뛰면 위반이 0건이 된다.
+  const besideGoodJob = (...lines) => [workflow(["node-version: 24"]), ...lines].join("\n");
+
+  it.each([
+    ["flow style steps", ["  job2:", "    steps: [{ uses: actions/setup-node@v6 }]"]],
+    ["alias steps", ["  job2:", "    steps: *shared"]],
+    ["다음 줄의 alias steps", ["  job2:", "    steps:", "      *shared"]],
+    ["flow style job", ["  job2: { steps: [] }"]],
+    ["job merge key", ["  job2:", "    <<: *base"]],
+    ["flow style step", ["  job2:", "    steps:", "      - { uses: actions/setup-node@v6 }"]],
+    ["alias step", ["  job2:", "    steps:", "      - *setup"]],
+    ["anchor step", ["  job2:", "    steps:", "      - &setup", "        uses: actions/setup-node@v6"]],
+    ["step merge key", ["  job2:", "    steps:", "      - <<: *setup"]],
+    ["중첩 sequence", ["  job2:", "    steps:", "      - - uses: actions/setup-node@v6"]],
+    ["다음 줄에 쓴 uses 값", ["  job2:", "    steps:", "      - uses:", "          actions/setup-node@v6"]],
+    ["block scalar uses 값", ["  job2:", "    steps:", "      - uses: >-", "          actions/setup-node@v6"]],
+    ["어긋난 들여쓰기", ["  job2:", "    steps:", "        - run: a", "      - uses: actions/setup-node@v6"]]
+  ])("읽을 수 없는 형태(%s)는 통과시키지 않는다", (_, lines) => {
+    const found = violations(nodeRepo(">=24", besideGoodJob(...lines)), rule);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found).toEqual(found.map(() => expect.stringContaining("(job job2)")));
+    expect(found[0]).toContain("읽지 못한다");
+  });
+
+  it("block scalar 안의 `-` 줄, 같은 열의 sequence 뒤에 오는 job 키는 오탐하지 않는다", () => {
+    const ci = [
+      "jobs:",
+      "  a:",
+      "    needs:",
+      "    - b",
+      "    steps:",
+      "    - name: script",
+      "      run: |",
+      "        - not a step",
+      "        *.md",
+      "    -",
+      "      uses: actions/setup-node@v6",
+      "      with:",
+      "        node-version: 24",
+      "    timeout-minutes: 5",
+      "  reusable:",
+      "    uses: ./.github/workflows/other.yml"
+    ].join("\n");
+    expect(violations(nodeRepo(">=24", ci), rule)).toEqual([]);
+  });
+
+  it("package.json이 symlink면 건너뛰지 않고 잡는다", () => {
+    const outside = repo({ "package.json": JSON.stringify({ engines: { node: ">=24" } }) });
+    for (const target of [join(outside, "package.json"), "missing.json"]) {
+      const root = repo({ ".github/workflows/ci.yml": workflow(["node-version: 22"]) });
+      symlinkSync(target, join(root, "package.json"));
+      expect(violations(root, rule)).toEqual([expect.stringContaining("package.json이 symlink")]);
+    }
+  });
+
+  it("package.json이 없는 트리는 검사하지 않는다", () => {
+    expect(violations(repo({ "src/a/x.ts": "" }), rule)).toEqual([]);
+  });
+});
