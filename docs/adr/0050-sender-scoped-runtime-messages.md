@@ -18,7 +18,7 @@
 | 없음 | `sync:status`, `sync-history:updated` (background가 내보내기만 한다) |
 
 4. background는 시작할 때 `chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })`를 불러 content script가 local storage를 직접 읽고 쓰지 못하게 한다. 구현은 [`src/background/storage.ts`](../../src/background/storage.ts)의 `restrictStorageToTrustedContexts`, 호출은 [`src/background/index.ts`](../../src/background/index.ts)다.
-   - service worker module의 top level에서 부르므로 service worker가 깨어날 때마다 다시 적용된다. `runtime.onStartup`에서도 불러, 브라우저 시작 때 service worker가 깨어나 먼저 적용되게 한다.
+   - service worker module의 top level에서 부르므로 service worker가 깨어날 때마다 다시 부른다. `runtime.onStartup`에서도 불러 브라우저 시작 때 service worker를 깨운다. 적용된 제한은 Chromium이 확장 환경설정에 저장하므로 service worker가 다시 시작돼도 유지된다(리뷰에서 Chromium 소스로 확인).
    - 실패(method가 없는 Chrome, 호출 거부)는 `console.error`로 보고하고 throw하지 않는다. listener 등록과 sync는 그대로 진행한다.
    - content script는 storage를 직접 쓰지 않는다. 설정은 `settings:read` message로만 읽는다. extension page(popup, options)와 service worker는 trusted context라 그대로 쓴다. `chrome.storage.session`은 Chrome 기본값이 이미 trusted context 전용이다.
 
@@ -33,7 +33,7 @@ SWEA MAIN world bridge는 extension API가 없어 background로 직접 보내지
 - content script의 host를 manifest match와 다시 대조하지 않는다. Chrome이 match에만 content script를 넣으므로 같은 목록을 background에 한 벌 더 두면 어긋날 자리만 생긴다. 같은 이유로 LeetCode tab의 content script가 다른 Coding Platform payload를 보내는 것도 막지 않는다.
 - GitHub write e2e 계층은 options page에서 합성 Accepted event를 보낼 수 없게 됐다. 이제 빈 Coding Platform page에 붙은 프로덕션 content script의 isolated world에서 CDP로 보낸다([`e2e/support/contentScriptWorld.ts`](../../e2e/support/contentScriptWorld.ts)). Chromium의 CDP 동작에 기대는 하네스 코드가 하나 늘었다.
 - storage 제한이 실패해도 background를 멈추지 않는다(fail open). 멈추면 정상 sync까지 잃기 때문이다. 대신 그 동안은 content script가 storage에 직접 닿을 수 있고, 실패는 service worker console에만 남는다.
-- 제한은 service worker가 실행될 때 걸린다. 브라우저 시작 때는 `runtime.onStartup`이 service worker를 깨우지만, Chrome이 access level을 service worker 재시작 사이에 유지하는지는 확인하지 않았다. 그래서 매 시작마다 다시 부른다.
+- 확인하지 못한 점: 첫 설치와 첫 업데이트처럼 아직 제한값이 저장되지 않은 동안, 제한이 content script의 첫 storage 접근보다 먼저 적용된다는 근거는 없다. `setAccessLevel`은 비동기이고, e2e는 Options를 연 뒤에야 content script에서 접근을 검사한다. 그 구간에는 `chrome.storage.local`이 Chrome 기본값대로 content script에 열려 있을 수 있다.
 - message type을 새로 더하면 이 표에도 행을 더해야 한다. `Record` 타입과 `runtimeSender.test.ts`가 빠뜨림을 잡는다.
 
 이 결정은 폐기된 번호 0031(trusted storage and sender-scoped runtime ingress)을 새 번호로 다시 정한 것이다. 0031이 다룬 sender 검증과 storage 접근 제한을 모두 담는다.
