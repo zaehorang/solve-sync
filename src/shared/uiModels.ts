@@ -1,5 +1,5 @@
 import type { NormalizedError, NormalizedErrorCode } from "./errors";
-import { t, type UiLocale } from "./i18n";
+import { t, type I18nKey, type UiLocale } from "./i18n";
 import type { ToastAction } from "./messages";
 import type { CodingPlatform, SyncHistoryEntry, SyncStatus } from "./types";
 import type {
@@ -64,7 +64,7 @@ export function getConnectionStatusView(
 ): ConnectionStatusView {
   const statusCode = typeof status === "string" ? status : status.code;
   const statusError = error ?? (typeof status === "string" ? null : status.error);
-  const detail = statusError?.userMessage ?? null;
+  const detail = statusError === null ? null : getLocalizedErrorMessage(locale, statusError);
 
   switch (statusCode) {
     case "not_tested":
@@ -236,7 +236,7 @@ export function getFailureDetailView(
   }
 
   return {
-    summary: syncHistoryEntry.error.userMessage,
+    summary: getLocalizedErrorMessage(locale, syncHistoryEntry.error),
     detailLines
   };
 }
@@ -471,7 +471,44 @@ function failureActions(
 }
 
 function failureDetail(locale: UiLocale, error: NormalizedError | null): string {
-  return error?.userMessage ?? t(locale, "detail.toastFailureFallback");
+  return error === null
+    ? t(locale, "detail.toastFailureFallback")
+    : getLocalizedErrorMessage(locale, error);
+}
+
+/** locale별 문구가 있는 normalized error code.
+ *
+ * `userMessage`는 영어 한 벌이다. 여기 있는 code는 표시할 때 i18n key로 고른다
+ * (docs/UI_GUIDE.md Language / Localization). 없는 code는 `userMessage`를 그대로 쓴다. */
+const LOCALIZED_ERROR_MESSAGE_KEYS = {
+  runtime_sender_rejected: "error.runtimeSenderRejected"
+} as const satisfies Partial<Record<NormalizedErrorCode, I18nKey>>;
+
+export function getErrorMessageI18nKey(code: NormalizedErrorCode): I18nKey | null {
+  return code in LOCALIZED_ERROR_MESSAGE_KEYS
+    ? LOCALIZED_ERROR_MESSAGE_KEYS[code as keyof typeof LOCALIZED_ERROR_MESSAGE_KEYS]
+    : null;
+}
+
+/** 오류를 Options·Popup의 inline message로 바꾼다.
+ *
+ * locale별 문구가 있는 code는 i18n key를 담아 그릴 때 locale로 고르게 한다. */
+export function toErrorInlineMessage(error: NormalizedError): {
+  text: string;
+  tone: Tone;
+  i18nKey?: I18nKey;
+} {
+  const i18nKey = getErrorMessageI18nKey(error.code);
+
+  return i18nKey === null
+    ? { text: error.userMessage, tone: "error" }
+    : { text: error.userMessage, tone: "error", i18nKey };
+}
+
+export function getLocalizedErrorMessage(locale: UiLocale, error: NormalizedError): string {
+  const key = getErrorMessageI18nKey(error.code);
+
+  return key === null ? error.userMessage : t(locale, key);
 }
 
 function unsupportedDetail(

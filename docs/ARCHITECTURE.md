@@ -363,7 +363,7 @@ background listener는 message를 처리하기 전에 발신자를 확인한다(
 | extension page만 | `settings:write`, `github:auth:*`, `github:installation:open`, `github:repositories:list`, `github:branches:list`, `github:branch:create`, `github:connection:test`, `repository:cleanup`, `sync:retry`, `sync-history:read`, `retry-bundles:read` |
 | 없음 | `sync:status`, `sync-history:updated` (background가 내보내기만 한다) |
 
-거부는 `runtime_sender_rejected` normalized error로 즉시 응답한다. debug message에는 type과 context만 담는다. SWEA MAIN world bridge는 background로 직접 보내지 않고 content script를 거친다. 새 message type을 더하면 `RUNTIME_MESSAGE_SENDER_POLICY`에 행을 더한다.
+거부는 `runtime_sender_rejected` normalized error로 즉시 응답한다. debug message에는 type과 context만 담는다. Options·Popup·Toast는 이 오류를 표시 locale의 문구로 보인다([UI 규칙](UI_GUIDE.md#language--localization)). SWEA MAIN world bridge는 background로 직접 보내지 않고 content script를 거친다. 새 message type을 더하면 `RUNTIME_MESSAGE_SENDER_POLICY`에 행을 더한다.
 
 ## Error Model
 모든 실패는 안정적인 error code로 normalize한다.

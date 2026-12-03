@@ -21,7 +21,7 @@
 
 SWEA MAIN world bridge는 extension API가 없어 background로 직접 보내지 않는다. bridge가 읽은 code는 isolated world content script가 `content:accepted_detected`로 보내므로 content script 행에 든다([ADR 0035](0035-main-world-editor-bridge-for-swea.md)).
 
-이유: content script는 Coding Platform 웹 page의 renderer 안에서 돈다. Chrome은 renderer가 침해될 수 있다고 보고, 확장 page보다 content script의 message를 덜 신뢰하라고 권한다. 이 검사가 없으면 content script를 장악한 쪽이 `settings:write`로 Sync Repository를 바꾸거나 `repository:cleanup`·`github:branch:create`로 GitHub에 write를 일으킬 수 있었다. 반대로 extension page가 `content:accepted_detected`를 보내면 Accepted 감지를 거치지 않은 payload가 commit된다. 지금은 manifest에 `externally_connectable`이 없어 다른 확장과 웹 page는 아예 보낼 수 없지만, 그것은 manifest 한 줄에 기대는 방어다. `sender.id` 확인은 그 줄이 바뀌어도 남는다.
+이유: content script는 Coding Platform 웹 page의 renderer 안에서 돈다. Chrome은 renderer가 침해될 수 있다고 보고, 확장 page보다 content script의 message를 덜 신뢰하라고 권한다. 이 검사가 없으면 content script를 장악한 쪽이 `settings:write`로 Sync Repository를 바꾸거나 `repository:cleanup`·`github:branch:create`로 GitHub에 write를 일으킬 수 있었다. 반대로 extension page가 `content:accepted_detected`를 보내면 Accepted 감지를 거치지 않은 payload가 commit된다. 확장 밖의 발신자는 두 경계가 따로 막는다. 웹 page는 manifest에 `externally_connectable`이 없어 이 확장에 연결할 수 없다. 다른 확장은 `externally_connectable`이 없어도 기본으로 보낼 수 있지만, Chrome은 그 message를 `runtime.onMessageExternal`로 전달하고 background는 `runtime.onMessage`만 등록한다. `sender.id` 확인은 이 두 경계 중 하나가 바뀌어(예: `onMessageExternal`을 같은 handler에 연결) 다른 발신자가 이 listener에 닿아도 남는 방어다.
 
 트레이드오프:
 - popup과 options를 구분하지 않는다. 둘은 같은 origin에서 `chrome.storage`를 직접 읽고 쓸 수 있어, background가 둘을 나눠도 막을 수 있는 권한이 없다. 대신 ego QA처럼 options page에서 `sync-history:read`를 보내는 검증 도구가 그대로 돈다.

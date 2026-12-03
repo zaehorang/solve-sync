@@ -15,6 +15,8 @@ const distPath = resolve(repoRoot, "dist");
 
 export interface LoadedExtension {
   context: BrowserContext;
+  /** Chrome 프로필 디렉터리. `DevToolsActivePort`처럼 Chrome이 남기는 파일을 읽을 때 쓴다. */
+  readonly userDataDir: string;
   /** MV3 service worker. 기동 전이면 첫 이벤트까지 기다린다. */
   serviceWorker(): Promise<Worker>;
   extensionId(): Promise<string>;
@@ -26,6 +28,8 @@ export interface LoadExtensionOptions {
   headless?: boolean;
   /** Live E2E는 로그인 세션이 남는 전용 프로필을 쓴다. 생략하면 매번 버린다. */
   userDataDir?: string;
+  /** Chrome에 더 넘길 인자. 기본 인자는 바꾸지 않고 뒤에 붙인다. */
+  extraArgs?: readonly string[];
 }
 
 export async function loadExtension(
@@ -43,7 +47,8 @@ export async function loadExtension(
     headless: options.headless ?? true,
     args: [
       `--disable-extensions-except=${distPath}`,
-      `--load-extension=${distPath}`
+      `--load-extension=${distPath}`,
+      ...(options.extraArgs ?? [])
     ]
   });
 
@@ -52,6 +57,7 @@ export async function loadExtension(
 
   return {
     context,
+    userDataDir,
     serviceWorker,
     async extensionId() {
       const worker = await serviceWorker();

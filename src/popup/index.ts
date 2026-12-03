@@ -18,6 +18,7 @@ import {
   normalizeError,
   resolveUiLocale,
   t,
+  toErrorInlineMessage,
   type FailureDetailView,
   type I18nKey,
   type NormalizedError,
@@ -296,10 +297,7 @@ async function refreshPopupData(
     state.syncHistoryEntries = history.data;
     state.retryBundles = retryBundles.data;
   } catch (error) {
-    state.message = {
-      text: normalizeError(error).userMessage,
-      tone: "error"
-    };
+    state.message = toErrorInlineMessage(normalizeError(error));
   } finally {
     state.loading = false;
     render(elements, state);
@@ -347,10 +345,7 @@ async function updateAutoSync(
       enabled ? "success" : "warning"
     );
   } catch (error) {
-    state.message = {
-      text: normalizeError(error).userMessage,
-      tone: "error"
-    };
+    state.message = toErrorInlineMessage(normalizeError(error));
   } finally {
     state.savingAutoSync = false;
     render(elements, state);
@@ -380,10 +375,7 @@ async function retrySync(
 
     await refreshPopupData(elements, state);
   } catch (error) {
-    state.message = {
-      text: normalizeError(error).userMessage,
-      tone: "error"
-    };
+    state.message = toErrorInlineMessage(normalizeError(error));
   } finally {
     state.retryingBundleIds.delete(retryBundleId);
     render(elements, state);
@@ -427,16 +419,10 @@ async function retryAllSync(
     await refreshPopupData(elements, state);
 
     if (firstError !== null) {
-      state.message = {
-        text: firstError.userMessage,
-        tone: "error"
-      };
+      state.message = toErrorInlineMessage(firstError);
     }
   } catch (error) {
-    state.message = {
-      text: normalizeError(error).userMessage,
-      tone: "error"
-    };
+    state.message = toErrorInlineMessage(normalizeError(error));
   } finally {
     for (const retryBundleId of uniqueRetryBundleIds) {
       state.retryingBundleIds.delete(retryBundleId);

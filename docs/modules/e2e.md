@@ -12,7 +12,7 @@
   - [`stateStore.ts`](../../e2e/ego/stateStore.ts): 상태 파일·승인 파일의 프로세스 간 잠금과 승인 파일 형식. CLI는 [`approve.ts`](../../e2e/ego/approve.ts)(`ego:approve`, 메인 세션 전용)
   - [`submitLogic.ts`](../../e2e/ego/submitLogic.ts): code hash, 예제 대조(`dryRunVerdict`), 예제 상자 정리, 결과 문구 판정, 언어 control 값, 문제 URL. 브라우저 없이 테스트한다
   - [`pageOps.ts`](../../e2e/ego/pageOps.ts): ego `nodejs` 스크립트가 import하는 page 조작 층. 판단은 `submitGate`에 맡기고 page·확장을 읽고 누른다. 채점 제출 버튼과 SWEA 채점 확인은 `submitForGrading`만 누른다
-- 확장 로드, route 가로채기, 확장 page 메시징, content script world 메시징, Verification Profile, Verification Repository, 자격증명([`support/`](../../e2e/support/))
+- 확장 로드, route 가로채기, 확장 page 메시징, content script world·toolbar popup 메시징, Verification Profile, Verification Repository, 자격증명([`support/`](../../e2e/support/))
 
 ## Common changes
 - 새 Coding Platform 추가 → [`drivers/`](../../e2e/drivers/)에 driver 파일 하나를 만들고 [`drivers/index.ts`](../../e2e/drivers/index.ts)에 한 줄로 등록한다. 등록한 것만 spec이 돈다.

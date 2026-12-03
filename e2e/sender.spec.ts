@@ -13,6 +13,7 @@ import { DRIVERS } from "./drivers";
 import { openContentScriptWorld } from "./support/contentScriptWorld";
 import { loadExtension } from "./support/extension";
 import { openExtensionPage, sendRuntimeMessage } from "./support/extensionPage";
+import { TOOLBAR_POPUP_ARGS, openToolbarPopup } from "./support/toolbarPopup";
 
 const REJECTED = { ok: false, error: { code: "runtime_sender_rejected" } };
 
@@ -42,8 +43,50 @@ test("options page가 보낸 Accepted event는 거부되고 Sync History에 남�
   }
 });
 
+test("tab이 없는 toolbar popup의 정상 message는 통과한다", async () => {
+  // options page는 tab으로 열려 `sender.tab`이 붙는다. popup은 tab이 없어 분류 경로가 다르다.
+  const extension = await loadExtension({ extraArgs: TOOLBAR_POPUP_ARGS });
+
+  try {
+    const popup = await openToolbarPopup(extension);
+
+    try {
+      const observed = await popup.evaluate<{
+        hasTab: boolean;
+        replies: Array<{ ok: boolean; error?: { code: string } }>;
+      }>(`(async () => {
+        const tab = await chrome.tabs.getCurrent();
+        const replies = [];
+        for (const message of [
+          { type: "settings:read" },
+          { type: "sync-history:read", payload: { limit: 10 } },
+          { type: "retry-bundles:read" }
+        ]) {
+          replies.push(await chrome.runtime.sendMessage(message));
+        }
+        return { hasTab: tab !== undefined, replies };
+      })()`);
+
+      // tab이 붙어 있으면 options와 같은 경로를 본 것이라 이 test의 의미가 없다.
+      expect(observed.hasTab).toBe(false);
+      expect(observed.replies.map((reply) => reply.ok)).toEqual([true, true, true]);
+
+      expect(
+        await popup.evaluate(`chrome.runtime.sendMessage({
+          type: "content:toast_action",
+          payload: { action: "dismiss", syncHistoryEntryId: null, retryBundleId: null }
+        })`)
+      ).toMatchObject(REJECTED);
+    } finally {
+      popup.close();
+    }
+  } finally {
+    await extension.close();
+  }
+});
+
 for (const driver of DRIVERS) {
-  test(`${driver.platform} content script는 설정을 읽을 수만 있고 바꿀 수 없다`, async () => {
+  test(`${driver.platform} content script의 settings:read는 통과하고 settings:write는 거부된다`, async () => {
     const extension = await loadExtension();
 
     try {

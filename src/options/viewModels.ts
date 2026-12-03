@@ -7,6 +7,7 @@
  */
 import {
   getConnectionStatusView as getSharedConnectionStatusView,
+  getLocalizedErrorMessage,
   normalizeError,
   t,
   type ConnectionStatus,
@@ -140,7 +141,7 @@ export function getOptionsAuthErrorMessage(
 ): string {
   return error.code === "github_app_not_configured"
     ? t(locale, "options.message.githubAppNotConfigured")
-    : error.userMessage;
+    : getLocalizedErrorMessage(locale, error);
 }
 
 export function getRepositoryFilterState(
@@ -256,7 +257,9 @@ export function getRepositoryCleanupMessage(
 ): InlineMessage {
   if (error !== null) {
     return {
-      text: t(locale, "options.cleanup.failed", { detail: error.userMessage }),
+      text: t(locale, "options.cleanup.failed", {
+        detail: getLocalizedErrorMessage(locale, error)
+      }),
       tone: "error"
     };
   }

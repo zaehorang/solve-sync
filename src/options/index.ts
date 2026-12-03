@@ -6,6 +6,7 @@ import {
   normalizeError,
   resolveUiLocale,
   t,
+  toErrorInlineMessage,
   type ConnectionStatus,
   type ConnectionStatusCode,
   type I18nKey,
@@ -617,10 +618,7 @@ async function loadRepositories(
       mapConnectionErrorCode(normalized.code),
       normalized
     );
-    state.repositoryMessage = {
-      text: normalized.userMessage,
-      tone: "error"
-    };
+    state.repositoryMessage = toErrorInlineMessage(normalized);
     await saveSettings({
       uiLanguage: state.uiLanguage,
       connectionStatus: state.connectionStatus
@@ -688,10 +686,7 @@ async function loadBranches(
       mapConnectionErrorCode(normalized.code),
       normalized
     );
-    state.branchMessage = {
-      text: normalized.userMessage,
-      tone: "error"
-    };
+    state.branchMessage = toErrorInlineMessage(normalized);
     await saveSettings({
       uiLanguage: state.uiLanguage,
       connectionStatus: state.connectionStatus
@@ -777,10 +772,7 @@ async function createBranch(
       mapConnectionErrorCode(normalized.code),
       normalized
     );
-    state.createBranchMessage = {
-      text: normalized.userMessage,
-      tone: "error"
-    };
+    state.createBranchMessage = toErrorInlineMessage(normalized);
     await saveSettings({
       uiLanguage: state.uiLanguage,
       connectionStatus: state.connectionStatus
@@ -904,10 +896,7 @@ async function saveSettingsFromForm(
     state.saveMessage =
       normalized.code === "extension_state_unavailable"
         ? localizedExtensionStateUnavailableMessage()
-        : {
-            text: normalized.userMessage,
-            tone: "error"
-          };
+        : toErrorInlineMessage(normalized);
   } finally {
     state.savingSettings = false;
     render(elements, state);

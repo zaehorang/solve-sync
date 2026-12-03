@@ -5,6 +5,8 @@ import {
   createToastViewModel,
   getConnectionStatusView,
   getFailureDetailView,
+  getLocalizedErrorMessage,
+  toErrorInlineMessage,
   getPlatformLabel,
   getSetupStatusView,
   getSyncStatusLabel,
@@ -19,6 +21,49 @@ import {
 import type { SyncHistoryEntry, SyncRepository } from "./types";
 
 describe("shared UI models", () => {
+  it("shows runtime_sender_rejected in the display locale", () => {
+    const error: NormalizedError = {
+      code: "runtime_sender_rejected",
+      userMessage: "This extension request came from a page that is not allowed to send it.",
+      debugMessage: "Runtime message settings:write is not accepted from content_script.",
+      retryable: false
+    };
+
+    expect(getLocalizedErrorMessage("ko", error)).toBe(
+      "이 요청은 보낼 수 없는 화면에서 와서 확장 프로그램이 거부했습니다."
+    );
+    expect(getLocalizedErrorMessage("en", error)).toBe(
+      "This extension request came from a page that is not allowed to send it."
+    );
+    expect(createToastViewModelDetail("ko", error)).toContain("거부했습니다");
+  });
+
+  it("keeps userMessage for codes without a locale message", () => {
+    const error: NormalizedError = {
+      code: "network_failed",
+      userMessage: "Network request failed.",
+      debugMessage: null,
+      retryable: true
+    };
+
+    expect(getLocalizedErrorMessage("ko", error)).toBe("Network request failed.");
+    expect(toErrorInlineMessage(error)).toEqual({
+      text: "Network request failed.",
+      tone: "error"
+    });
+  });
+
+  it("carries an i18n key in inline error messages for localized codes", () => {
+    expect(
+      toErrorInlineMessage({
+        code: "runtime_sender_rejected",
+        userMessage: "This extension request came from a page that is not allowed to send it.",
+        debugMessage: null,
+        retryable: false
+      })
+    ).toMatchObject({ tone: "error", i18nKey: "error.runtimeSenderRejected" });
+  });
+
   it("labels every Coding Platform", () => {
     expect(getPlatformLabel("leetcode")).toBe("LeetCode");
     expect(getPlatformLabel("programmers")).toBe("Programmers");
@@ -317,3 +362,7 @@ const syncRepository: SyncRepository = {
   private: true,
   htmlUrl: "https://github.com/octo/algorithms"
 };
+
+function createToastViewModelDetail(locale: "en" | "ko", error: NormalizedError): string {
+  return getConnectionStatusView(locale, "auth_failed", error).detail ?? "";
+}

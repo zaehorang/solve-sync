@@ -16,7 +16,7 @@ e2e/
 ├── drivers/     # Platform E2E Driver. 플랫폼별 fixture, 기준 문제, 제출 조작
 ├── ego/         # ego QA 도구. 빌드 복사, 사전 확인, 사후 판정(Node CLI)
 ├── fixtures/    # 실제 page에서 캡처한 sanitized DOM과 검증용 풀이
-└── support/     # 확장 로드, route 가로채기, 확장 page·content script world 메시징,
+└── support/     # 확장 로드, route 가로채기, 확장 page·toolbar popup·content script world 메시징,
                  # Verification Profile, Verification Repository, 자격증명
 ```
 
@@ -264,7 +264,7 @@ E2E_GITHUB_TOKEN=...
 
 ### 두 가지 전제에 기대고 있다
 
-background는 `content:accepted_detected`를 **content script에서 온 것만 받는다**([ADR 0050](adr/0050-sender-scoped-runtime-messages.md)). options page에서 보내면 `runtime_sender_rejected`로 거부된다. 그래서 이 계층은 실제 도메인 URL을 빈 page로 가로채 content script가 붙게 한 뒤, CDP `Runtime`이 알려주는 그 content script의 isolated world에서 `chrome.runtime.sendMessage`를 부른다([`support/contentScriptWorld.ts`](../e2e/support/contentScriptWorld.ts)). 그 page 요청 하나만 가로챈다. `servePage`처럼 나머지를 막으면 service worker의 GitHub 요청까지 막힐 수 있다. 실제 Chrome이 붙이는 sender로 분류가 맞는지는 secret 없이 도는 [`sender.spec.ts`](../e2e/sender.spec.ts)가 본다.
+background는 `content:accepted_detected`를 **content script에서 온 것만 받는다**([ADR 0050](adr/0050-sender-scoped-runtime-messages.md)). options page에서 보내면 `runtime_sender_rejected`로 거부된다. 그래서 이 계층은 실제 도메인 URL을 빈 page로 가로채 content script가 붙게 한 뒤, CDP `Runtime`이 알려주는 그 content script의 isolated world에서 `chrome.runtime.sendMessage`를 부른다([`support/contentScriptWorld.ts`](../e2e/support/contentScriptWorld.ts)). 그 page 요청 하나만 가로챈다. `servePage`처럼 나머지를 막으면 service worker의 GitHub 요청까지 막힐 수 있다. 실제 Chrome이 붙이는 sender로 분류가 맞는지는 secret 없이 도는 [`sender.spec.ts`](../e2e/sender.spec.ts)가 본다. tab이 없는 toolbar popup은 `chrome.action.openPopup()`으로 연다. Playwright가 그 popup을 page로 잡지 못해 DevTools HTTP endpoint(`--remote-debugging-port=0`)의 target에 CDP로 붙는다([`support/toolbarPopup.ts`](../e2e/support/toolbarPopup.ts)).
 
 auth session은 `chrome.storage.local`에 직접 심는다. `BackgroundRuntimeOptions.authManager` 주입은 프로덕션이 아닌 번들을 로드하게 되어 이 계층의 전제를 깨기 때문이다. 대가는 **storage schema가 바뀌면 하네스가 조용히 어긋난다**는 것이고, [`auth-seed.spec.ts`](../e2e/auth-seed.spec.ts)가 제품 parser로 그것을 막는다. secret 없이 돈다.
 
