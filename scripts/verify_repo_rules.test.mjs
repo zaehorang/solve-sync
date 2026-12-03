@@ -255,12 +255,94 @@ describe("Node 하한", () => {
     expect(violations(nodeRepo(">=24", "jobs: {}"), rule)).toEqual([expect.stringContaining("setup-node step이 없다")]);
   });
 
-  it("workflows 폴더가 symlink면 ci.yml을 읽지 않는다", () => {
+  it("workflows 폴더가 symlink면 ci.yml을 읽지 않고 잡는다", () => {
     const outside = repo({ "ci.yml": workflow(["node-version: 24"]) });
     const root = nodeRepo(">=24");
     mkdirSync(join(root, ".github"));
     symlinkSync(outside, join(root, ".github/workflows"));
-    expect(violations(root, rule)).toEqual([expect.stringContaining("ci.yml가 없다")]);
+    expect(violations(root, rule)).toEqual([expect.stringContaining(".github/workflows이 symlink")]);
+  });
+
+  // checkout 뒤에 setup-node를 두고, 그 step의 여는 줄들만 바꿔 끼운다.
+  const twoSteps = (...head) =>
+    [
+      "jobs:",
+      "  a:",
+      "    steps:",
+      "      - uses: actions/checkout@v6",
+      ...head,
+      "        uses: actions/setup-node@v6",
+      "        with:",
+      "          node-version: 22",
+      "      - run: npm ci"
+    ].join("\n");
+
+  it.each([
+    ["`-`만 있는 줄", ["      -", "        name: Node.js 설정"]],
+    ["`-` 뒤 공백 두 칸", ["      -  name: Node.js 설정"]],
+    ["`-` 뒤 주석", ["      - # Node.js", "        name: Node.js 설정"]],
+    ["`-` 뒤 공백 두 칸과 주석", ["      -  # Node.js", "        name: Node.js 설정"]]
+  ])("%s로 연 step도 본다", (_, head) => {
+    // `-  name:`은 같은 step의 다음 키도 같은 열이어야 YAML이다.
+    const ci = twoSteps(...head).split("\n");
+    if (head[0].startsWith("      -  ")) for (const i of [5, 6]) ci[i] = ` ${ci[i]}`;
+    if (head[0].startsWith("      -  ")) ci[7] = ` ${ci[7]}`;
+    expect(violations(nodeRepo(">=24", ci.join("\n")), rule)).toEqual([expect.stringContaining("(job a)의 node-version은 22인데")]);
+  });
+
+  // 읽을 수 있고 하한과 같은 job1 옆에 job2를 붙인다. job2를 건너뛰면 위반이 0건이 된다.
+  const besideGoodJob = (...lines) => [workflow(["node-version: 24"]), ...lines].join("\n");
+
+  it.each([
+    ["flow style steps", ["  job2:", "    steps: [{ uses: actions/setup-node@v6 }]"]],
+    ["alias steps", ["  job2:", "    steps: *shared"]],
+    ["다음 줄의 alias steps", ["  job2:", "    steps:", "      *shared"]],
+    ["flow style job", ["  job2: { steps: [] }"]],
+    ["job merge key", ["  job2:", "    <<: *base"]],
+    ["flow style step", ["  job2:", "    steps:", "      - { uses: actions/setup-node@v6 }"]],
+    ["alias step", ["  job2:", "    steps:", "      - *setup"]],
+    ["anchor step", ["  job2:", "    steps:", "      - &setup", "        uses: actions/setup-node@v6"]],
+    ["step merge key", ["  job2:", "    steps:", "      - <<: *setup"]],
+    ["중첩 sequence", ["  job2:", "    steps:", "      - - uses: actions/setup-node@v6"]],
+    ["다음 줄에 쓴 uses 값", ["  job2:", "    steps:", "      - uses:", "          actions/setup-node@v6"]],
+    ["block scalar uses 값", ["  job2:", "    steps:", "      - uses: >-", "          actions/setup-node@v6"]],
+    ["어긋난 들여쓰기", ["  job2:", "    steps:", "        - run: a", "      - uses: actions/setup-node@v6"]]
+  ])("읽을 수 없는 형태(%s)는 통과시키지 않는다", (_, lines) => {
+    const found = violations(nodeRepo(">=24", besideGoodJob(...lines)), rule);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found).toEqual(found.map(() => expect.stringContaining("(job job2)")));
+    expect(found[0]).toContain("읽지 못한다");
+  });
+
+  it("block scalar 안의 `-` 줄, 같은 열의 sequence 뒤에 오는 job 키는 오탐하지 않는다", () => {
+    const ci = [
+      "jobs:",
+      "  a:",
+      "    needs:",
+      "    - b",
+      "    steps:",
+      "    - name: script",
+      "      run: |",
+      "        - not a step",
+      "        *.md",
+      "    -",
+      "      uses: actions/setup-node@v6",
+      "      with:",
+      "        node-version: 24",
+      "    timeout-minutes: 5",
+      "  reusable:",
+      "    uses: ./.github/workflows/other.yml"
+    ].join("\n");
+    expect(violations(nodeRepo(">=24", ci), rule)).toEqual([]);
+  });
+
+  it("package.json이 symlink면 건너뛰지 않고 잡는다", () => {
+    const outside = repo({ "package.json": JSON.stringify({ engines: { node: ">=24" } }) });
+    for (const target of [join(outside, "package.json"), "missing.json"]) {
+      const root = repo({ ".github/workflows/ci.yml": workflow(["node-version: 22"]) });
+      symlinkSync(target, join(root, "package.json"));
+      expect(violations(root, rule)).toEqual([expect.stringContaining("package.json이 symlink")]);
+    }
   });
 
   it("package.json이 없는 트리는 검사하지 않는다", () => {

@@ -1,7 +1,7 @@
 // `npm run build`의 마지막 단계. dist/가 Chrome에 올릴 수 있는 모양인지 검사한다.
 //
 // usage: node scripts/verify_extension_build.mjs   (dist/를 본다)
-// 순수 검사의 실패 입력: scripts/verify_extension_build.test.mjs
+// 검사의 실패 입력: scripts/verify_extension_build.test.mjs
 
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
@@ -25,7 +25,7 @@ export function githubApiInContentBundles(manifest, readBundle) {
     );
 }
 
-function verifyDist(root) {
+export function verifyDist(root) {
   const manifestPath = resolve(root, "dist/manifest.json");
   const distDirectory = resolve(root, "dist");
 
@@ -90,7 +90,7 @@ function verifyDist(root) {
   }
 }
 
-// 직접 실행했을 때만 dist/를 검사한다. 테스트는 순수 함수만 import한다.
+// 직접 실행했을 때만 dist/를 검사한다. 테스트는 함수만 import한다.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   verifyDist(fileURLToPath(new URL("..", import.meta.url)));
   console.info("Extension build verified");
