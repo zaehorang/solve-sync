@@ -9,6 +9,7 @@ import {
   getConnectionStatusView as getSharedConnectionStatusView,
   getLocalizedErrorMessage,
   normalizeError,
+  toErrorInlineMessage,
   t,
   type ConnectionStatus,
   type ConnectionStatusCode,
@@ -139,9 +140,23 @@ export function getOptionsAuthErrorMessage(
   error: NormalizedError,
   locale: UiLocale = "en"
 ): string {
+  const message = toAuthErrorInlineMessage(error);
+
+  return message.i18nKey === undefined ? message.text : t(locale, message.i18nKey);
+}
+
+/** GitHub 인증 오류를 상태에 둘 inline message로 바꾼다.
+ *
+ * 번역된 문자열이 아니라 i18n key를 담는다. 오류를 받은 뒤 언어를 바꾸면 다시 그릴 때
+ * 새 locale로 번역되어야 하기 때문이다. */
+export function toAuthErrorInlineMessage(error: NormalizedError): InlineMessage {
   return error.code === "github_app_not_configured"
-    ? t(locale, "options.message.githubAppNotConfigured")
-    : getLocalizedErrorMessage(locale, error);
+    ? {
+        text: error.userMessage,
+        tone: "error",
+        i18nKey: "options.message.githubAppNotConfigured"
+      }
+    : toErrorInlineMessage(error);
 }
 
 export function getRepositoryFilterState(

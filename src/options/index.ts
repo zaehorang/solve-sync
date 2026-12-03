@@ -23,7 +23,7 @@ import {
 } from "../shared";
 import {
   normalizeOptionsExtensionStateError,
-  getOptionsAuthErrorMessage,
+  toAuthErrorInlineMessage,
   getRepositoryFilterState,
   getDefaultBranchSelection,
   getSetupFlowStepStates,
@@ -374,10 +374,7 @@ async function startGitHubAuth(
   } catch (error) {
     const normalized = normalizeError(error);
     state.authorizing = false;
-    state.authMessage = {
-      text: getOptionsAuthErrorMessage(normalized, state.locale),
-      tone: "error"
-    };
+    state.authMessage = toAuthErrorInlineMessage(normalized);
   } finally {
     render(elements, state);
   }
@@ -474,10 +471,7 @@ async function pollGitHubAuth(
     const normalized = normalizeError(error);
     state.pendingAuth = null;
     state.authorizing = false;
-    state.authMessage = {
-      text: getOptionsAuthErrorMessage(normalized, state.locale),
-      tone: "error"
-    };
+    state.authMessage = toAuthErrorInlineMessage(normalized);
   } finally {
     render(elements, state);
   }
@@ -493,10 +487,7 @@ async function disconnectGitHub(
   });
 
   if (!response.ok) {
-    state.authMessage = {
-      text: getOptionsAuthErrorMessage(response.error, state.locale),
-      tone: "error"
-    };
+    state.authMessage = toAuthErrorInlineMessage(response.error);
     render(elements, state);
     return;
   }
@@ -520,10 +511,7 @@ async function openGitHubAppInstallation(
   });
 
   if (!response.ok) {
-    state.authMessage = {
-      text: getOptionsAuthErrorMessage(response.error, state.locale),
-      tone: "error"
-    };
+    state.authMessage = toAuthErrorInlineMessage(response.error);
     render(elements, state);
   }
 }
